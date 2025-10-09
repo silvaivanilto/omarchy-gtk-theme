@@ -2,6 +2,8 @@
 
 A comprehensive GTK4 theme featuring Tokyo Night colors with sharp, Hyprland-inspired corners. This showcase application demonstrates the theme across all GTK4 and Adwaita widgets.
 
+https://github.com/user-attachments/assets/8e303c25-ec9b-4026-ac5c-f580e9f0c865
+
 ## Universal Theme - Works with Any GTK Binding
 
 **The `src/style.css` file is language-agnostic and works with ANY GTK4 binding**, not just JavaScript. You can use this theme in your projects regardless of your programming language:
