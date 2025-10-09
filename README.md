@@ -1,6 +1,6 @@
-# GTK4/Adwaita Components Showcase
+# Omarchy GTK Theme
 
-A comprehensive showcase application demonstrating all GTK4 and Adwaita widgets, built with GJS (GNOME JavaScript).
+A comprehensive GTK4 theme featuring Tokyo Night colors with sharp, Hyprland-inspired corners. This showcase application demonstrates the theme across all GTK4 and Adwaita widgets.
 
 ## Universal Theme - Works with Any GTK Binding
 
