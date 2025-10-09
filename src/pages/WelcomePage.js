@@ -267,37 +267,17 @@ export const WelcomePage = GObject.registerClass(
         }
 
         _loadLogo() {
-            const logoPath = GLib.build_filenamev([
-                GLib.get_home_dir(),
-                '.local',
-                'share',
-                'omarchy',
-                'logo.txt',
-            ]);
-
-            try {
-                const file = Gio.File.new_for_path(logoPath);
-                const [success, contents] = file.load_contents(null);
-
-                if (success) {
-                    const decoder = new TextDecoder('utf-8');
-                    const logoText = decoder.decode(contents);
-                    // Wrap in green color using Tokyo Night green
-                    return `<span foreground="#9ece6a" weight="bold">${GLib.markup_escape_text(logoText, -1)}</span>`;
-                }
-            } catch (e) {
-                logError(e, 'Failed to load logo');
-            }
-
-            // Fallback logo if file doesn't exist
-            return `<span foreground="#9ece6a" weight="bold">
- ██████╗ ███╗   ███╗ █████╗ ██████╗  ██████╗██╗  ██╗██╗   ██╗
-██╔═══██╗████╗ ████║██╔══██╗██╔══██╗██╔════╝██║  ██║╚██╗ ██╔╝
-██║   ██║██╔████╔██║███████║██████╔╝██║     ███████║ ╚████╔╝
-██║   ██║██║╚██╔╝██║██╔══██║██╔══██╗██║     ██╔══██║  ╚██╔╝
-╚██████╔╝██║ ╚═╝ ██║██║  ██║██║  ██║╚██████╗██║  ██║   ██║
- ╚═════╝ ╚═╝     ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝ ╚═════╝╚═╝  ╚═╝   ╚═╝
-</span>`;
+            return `<span foreground="#9ece6a">
+                 ▄▄▄
+ ▄█████▄    ▄███████████▄    ▄███████   ▄███████   ▄███████   ▄█   █▄    ▄█   █▄
+███   ███  ███   ███   ███  ███   ███  ███   ███  ███   ███  ███   ███  ███   ███
+███   ███  ███   ███   ███  ███   ███  ███   ███  ███   █▀   ███   ███  ███   ███
+███   ███  ███   ███   ███ ▄███▄▄▄███ ▄███▄▄▄██▀  ███       ▄███▄▄▄███▄ ███▄▄▄███
+███   ███  ███   ███   ███ ▀███▀▀▀███ ▀███▀▀▀▀    ███      ▀▀███▀▀▀███  ▀▀▀▀▀▀███
+███   ███  ███   ███   ███  ███   ███ ██████████  ███   █▄   ███   ███  ▄██   ███
+███   ███  ███   ███   ███  ███   ███  ███   ███  ███   ███  ███   ███  ███   ███
+ ▀█████▀    ▀█   ███   █▀   ███   █▀   ███   ███  ███████▀   ███   █▀    ▀█████▀
+                                       ███   █▀</span>`;
         }
 
         _createSvgIcon(filename) {
