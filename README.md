@@ -82,7 +82,6 @@ Simply copy `src/style.css` to your project and load it using the appropriate me
     - Miscellaneous (progress bars, spinners, calendars, avatars)
 - **Interactive Examples**: All components are functional and interactive
 - **Modern Architecture**: Built with ES6 modules and GObject introspection
-- **GNOME HIG Compliant**: Follows GNOME Human Interface Guidelines
 
 ## Requirements
 
