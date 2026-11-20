@@ -1,23 +1,23 @@
 {
     "name": "omarchy-gtk-theme",
     "version": "1.0.0",
-    "description": "GTK4/Adwaita components showcase application built with GJS",
+    "description": "GTK 3 / GTK 4 / libadwaita theme and GJS showcase aligned with omarchy-ui",
     "main": "src/main.js",
     "scripts": {
         "start": "gjs -m src/main.js",
-        "dev": "gjs -m src/main.js",
-        "lint": "eslint src/",
+        "test": "python3 tests/test_apply_parity.py && gjs -m tests/test_theme.mjs",
         "format": "prettier --write \"**/*.{js,json,md,css}\"",
         "format:check": "prettier --check \"**/*.{js,json,md,css}\""
     },
     "keywords": [
+        "omarchy",
         "gtk",
+        "gtk3",
         "gtk4",
         "adwaita",
         "gjs",
-        "gnome"
+        "theme"
     ],
-    "author": "",
     "license": "ISC",
     "devDependencies": {
         "prettier": "^3.4.2"

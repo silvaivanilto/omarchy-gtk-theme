@@ -1,6 +1,6 @@
 # Omarchy GTK Theme
 
-A comprehensive GTK4 theme featuring Tokyo Night colors with sharp, Hyprland-inspired corners. This showcase application demonstrates the theme across all GTK4 and Adwaita widgets.
+A GTK 3 / GTK 4 / libadwaita theme and showcase aligned with [`omarchy-ui`](https://github.com/omacom/omarchy-ui) (`spec/tokens.md`, `spec/following.md`, and `gtk/src/omarchy-css.c`). It tracks the live Omarchy theme (colors, Hyprland rounding, fontconfig `monospace`, reduced motion) and includes a standalone Tokyo Night baseline in [`src/style.css`](src/style.css).
 
 https://github.com/user-attachments/assets/8e303c25-ec9b-4026-ac5c-f580e9f0c865
 
@@ -69,10 +69,9 @@ Simply copy `src/style.css` to your project and load it using the appropriate me
 
 - **Complete Widget Coverage**: Showcases all major GTK4 and Adwaita components
 - **Community Links**: Direct access to YouTube video, manual, GitHub, Discord, and website
-- **Tokyo Night Theme**: Beautiful dark theme with sharp corners (Hyprland-inspired)
-- **Custom Styling**: Complete CSS override with Tokyo Night color palette
+- **Omarchy UI Parity**: Follows [`omarchy-ui`](https://github.com/omacom/omarchy-ui) tokens (`libomarchy-gtk-1` or `omarchy-theme`), with a standalone Tokyo Night baseline in `src/style.css`
 - **Universal CSS**: Works with any GTK binding (Python, Rust, C, Vala, JavaScript, etc.)
-- **Sharp Corners**: Zero border-radius throughout for a modern, tiling WM aesthetic
+- **Hyprland Corners**: Follows `decoration:rounding` (`0px` default) with `min(4, radius)` on small parts
 - **Organized Categories**: Components grouped by type for easy browsing
     - Buttons (standard, toggle, icon, split buttons)
     - Text Inputs (entries, text views, search, password)
@@ -135,45 +134,38 @@ chmod +x src/main.js
 
 ## Theme Customization
 
-The application uses a custom Tokyo Night theme with sharp corners. You can customize the colors by editing `src/style.css`:
+`src/style.css` and `bin/omarchy-gtk-apply` match [`omarchy-ui`](https://github.com/omacom/omarchy-ui) (`spec/tokens.md` and `gtk/src/omarchy-css.c`), using the Tokyo Night palette as the standalone baseline:
 
-### Tokyo Night Color Variables
+- **Foreground glass controls**: controls use translucent foreground fills (`4%` normal, `8%` hover/focus, `18%` selected, `22%` pressed); standard `button` controls keep `normal` borders while `.flat` / headerbar / toolbar buttons stay borderless at rest; `accent` marks only chosen items and indicators, and `urgent` marks destructive actions.
+- **Single monospace font**: `monospace` everywhere at the token scale (`12px` body, `10px` caption, `14px` title, `16px` heading, `24px` display).
+- **Flat & Hyprland corners**: no box/text/icon shadows, `border-radius` from Hyprland's `decoration:rounding` (`0px` default), while preserving circular `radio` and `scale` slider knobs.
+- **Live theme following in the showcase**: `src/theme.js` follows `omarchy-ui` in priority order: `libomarchy-gtk-1` (`gi://Omarchy?version=1`) when installed, otherwise `omarchy-theme --state` / `--watch --state` with a 280 ms `ease` color fade at `GTK_STYLE_PROVIDER_PRIORITY_SETTINGS` (falling back to `~/.local/state/omarchy/current/theme/` or `src/style.css`). Honors `OMARCHY_UI_DIR`, `OMARCHY_UI_THEME_DIR`, `OMARCHY_UI_ROUNDING`, `OMARCHY_UI_FONT_FAMILY`, and `OMARCHY_UI_REDUCE_MOTION`.
+- **Desktop GTK3/GTK4 CSS generator**: `bin/omarchy-gtk-apply` generates `~/.config/gtk-4.0/omarchy.css` and `~/.config/gtk-3.0/omarchy.css` (supports `--install-hooks`, `--enable-watch`, `--disable-watch`, `--watch`, `--theme-dir DIR`, `--rounding N`, `--print-gtk4`, `--print-gtk3`, `--uninstall`), with `bin/omarchy-gtk-hook` for Omarchy `theme-set` / `font-set` hooks.
 
-The theme defines the following color variables based on Tokyo Night:
+### Tokyo Night Token Baseline
 
 ```css
-@define-color background #1a1b26; /* Main background */
-@define-color foreground #c0caf5; /* Main text color */
-@define-color color0 #15161e; /* Black */
-@define-color color1 #f7768e; /* Red */
-@define-color color2 #9ece6a; /* Green */
-@define-color color3 #e0af68; /* Yellow */
-@define-color color4 #7aa2f7; /* Blue */
-@define-color color5 #bb9af7; /* Magenta */
-@define-color color6 #7dcfff; /* Cyan */
-@define-color color7 #a9b1d6; /* White */
-@define-color color8 #414868; /* Bright black */
+/* Palette */
+--om-bg:      #1a1b26;
+--om-fg:      #a9b1d6;
+--om-accent:  #7aa2f7;
+--om-urgent:  #f7768e;
+--om-success: #9ece6a;
+--om-warning: #e0af68;
+--om-dim:     #565f89;
 ```
 
-### Adwaita Color Mappings
+### Adwaita Mappings
 
-These colors are mapped to Adwaita's semantic colors:
-
-- `accent_bg_color`: Blue (color4) - Used for primary actions
-- `accent_color`: Cyan (color6) - Used for highlights
-- `destructive_bg_color`: Red (color1) - Used for destructive actions
-- `success_bg_color`: Green (color2) - Used for success states
-- `warning_bg_color`: Yellow (color3) - Used for warnings
-
-### Sharp Corners
-
-All widgets have `border-radius: 0` applied for a clean, tiling window manager aesthetic inspired by Hyprland. This affects:
-
-- Windows and dialogs
-- Buttons and entries
-- Cards and containers
-- Popovers and menus
-- All other UI elements
+- `--window-bg-color` / `--view-bg-color` / `--headerbar-bg-color` / `--sidebar-bg-color`: `--om-bg`
+- `--headerbar-border-color` / `--sidebar-border-color`: `--om-track`
+- `--border-color`: `--om-normal-border`
+- `--card-bg-color`: `--om-normal-fill` (`rgba(169, 177, 214, 0.0392)`)
+- `--accent-color` / `--accent-bg-color`: `--om-accent` (`#7aa2f7`)
+- `--destructive-color` / `--error-color`: `--om-urgent` (`#f7768e`)
+- `--success-color`: `--om-success` (`#9ece6a`)
+- `--warning-color`: `--om-warning` (`#e0af68`)
+- `--active-toggle-bg-color` / `--active-toggle-fg-color`: `--om-selected-fill` / `--om-selected-text`
 
 ## Development
 
@@ -183,9 +175,9 @@ This project uses ES6 modules with GJS. Each component is organized into separat
 
 ### Buttons
 
-- Standard buttons (normal, suggested, destructive, pill)
+- Standard buttons (normal, flat, suggested, destructive, pill class)
 - Toggle buttons and check buttons
-- Icon buttons (normal, circular, flat)
+- Icon buttons (normal, circular class, flat)
 - Split buttons
 - Menu buttons
 - Link buttons
