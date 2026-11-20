@@ -1,77 +1,324 @@
-/**
- * Tokyo Night Theme with Sharp Corners (Hyprland-inspired)
- * GTK4/Adwaita Custom Styling
- */
-
-/* Dynamic Color Palette */
-@define-color background #1a1b26;
-@define-color foreground #c0caf5;
-
-@define-color color0 #1a1b26;
-@define-color color1 #f7768e;
-@define-color color2 #9ece6a;
-@define-color color3 #e0af68;
-@define-color color4 #7aa2f7;
-@define-color color5 #bb9af7;
-@define-color color6 #7dcfff;
-@define-color color7 #a9b1d6;
-@define-color color8 #414868;
-@define-color color9 #f7768e;
-@define-color color10 #9ece6a;
-@define-color color11 #e0af68;
-@define-color color12 #7aa2f7;
-@define-color color13 #bb9af7;
-@define-color color14 #7dcfff;
-@define-color color15 #c0caf5;
-
-/* Adwaita Color Overrides */
-@define-color accent_bg_color @color4;
-@define-color accent_fg_color @background;
-@define-color accent_color @color6;
-
-@define-color window_bg_color @background;
-@define-color window_fg_color @foreground;
-
-/* Sidebar background and content */
-@define-color view_bg_color @color0;
-@define-color view_fg_color @foreground;
-@define-color sidebar_bg_color @color0;
-@define-color sidebar_fg_color @foreground;
-@define-color sidebar_backdrop_color @color0;
-@define-color sidebar_shade_color @color0;
-
-@define-color headerbar_bg_color rgba(65, 72, 104, 0.1);
-@define-color headerbar_fg_color @foreground;
-@define-color headerbar_backdrop_color @color0;
-@define-color headerbar_shade_color @color0;
-@define-color card_bg_color rgba(65, 72, 104, 0.1);
-@define-color card_fg_color @foreground;
-
-@define-color popover_bg_color @color0;
-@define-color popover_fg_color @foreground;
-
-@define-color destructive_bg_color @color1;
-@define-color destructive_fg_color @background;
-
-@define-color success_bg_color @color2;
-@define-color success_fg_color @background;
-
-@define-color warning_bg_color @color3;
-@define-color warning_fg_color @background;
-
-@define-color error_bg_color @color1;
-@define-color error_fg_color @background;
-
-@define-color borders rgba(65, 72, 104, 0.1);
-
-
-/* SVG Icons - recolor to match foreground text */
-.svg-icon {
-    filter: invert(79%) sepia(18%) saturate(611%) hue-rotate(192deg)
-        brightness(103%) contrast(94%);
+/* Generated from scratch by omarchy-gtk-apply for GTK 4: tokyo-night (dark, radius 0px) */
+:root {
+  --om-fg: rgba(169, 177, 214, 1.0000);
+  --om-bg: rgba(26, 27, 38, 1.0000);
+  --om-accent: rgba(122, 162, 247, 1.0000);
+  --om-urgent: rgba(247, 118, 142, 1.0000);
+  --om-success: rgba(158, 206, 106, 1.0000);
+  --om-warning: rgba(224, 175, 104, 1.0000);
+  --om-dim: rgba(86, 95, 137, 1.0000);
+  --om-faint: rgba(65, 72, 104, 1.0000);
+  --om-track: rgba(169, 177, 214, 0.1216);
+  --om-scrim: rgba(26, 27, 38, 0.5020);
+  --om-normal-fill: rgba(169, 177, 214, 0.0392);
+  --om-normal-border: rgba(169, 177, 214, 0.4000);
+  --om-hover-fill: rgba(169, 177, 214, 0.0784);
+  --om-hover-border: rgba(169, 177, 214, 0.2510);
+  --om-hover-text: rgba(169, 177, 214, 1.0000);
+  --om-focus-fill: rgba(169, 177, 214, 0.0784);
+  --om-focus-border: rgba(169, 177, 214, 0.2510);
+  --om-selected-fill: rgba(169, 177, 214, 0.1804);
+  --om-selected-text: rgba(169, 177, 214, 1.0000);
+  --om-pressed: rgba(169, 177, 214, 0.2196);
+  --om-selection: rgba(169, 177, 214, 0.3490);
+  --om-popup-bg: rgba(26, 27, 38, 1.0000);
+  --om-popup-fg: rgba(169, 177, 214, 1.0000);
+  --om-popup-border: rgba(122, 162, 247, 1.0000);
+  --om-menu-bg: rgba(26, 27, 38, 1.0000);
+  --om-menu-fg: rgba(169, 177, 214, 1.0000);
+  --om-menu-border: rgba(169, 177, 214, 1.0000);
+  --om-tooltip-bg: rgba(26, 27, 38, 0.9686);
+  --om-tooltip-fg: rgba(169, 177, 214, 1.0000);
+  --om-tooltip-border: rgba(169, 177, 214, 1.0000);
+  --om-menu-selected-fg: rgba(122, 162, 247, 1.0000);
+  --om-knob-off: rgba(135, 142, 171, 1.0000);
+  --om-fg-darker-14: rgba(121, 126, 153, 1.0000);
+  --om-fg-darker-12: rgba(141, 147, 178, 1.0000);
+  --om-urgent-fill: rgba(247, 118, 142, 0.2200);
+  --om-urgent-border: rgba(247, 118, 142, 0.5600);
+  --om-fg-rule: rgba(169, 177, 214, 0.1000);
+  --om-fg-38: rgba(169, 177, 214, 0.3800);
+  --window-bg-color: var(--om-bg);
+  --window-fg-color: var(--om-fg);
+  --view-bg-color: var(--om-bg);
+  --view-fg-color: var(--om-fg);
+  --headerbar-bg-color: var(--om-bg);
+  --headerbar-fg-color: var(--om-fg);
+  --headerbar-backdrop-color: var(--om-bg);
+  --headerbar-border-color: var(--om-track);
+  --headerbar-shade-color: rgba(26, 27, 38, 0.0000);
+  --headerbar-darker-shade-color: rgba(26, 27, 38, 0.0000);
+  --sidebar-bg-color: var(--om-bg);
+  --sidebar-fg-color: var(--om-fg);
+  --sidebar-backdrop-color: var(--om-bg);
+  --sidebar-border-color: var(--om-track);
+  --sidebar-shade-color: rgba(26, 27, 38, 0.0000);
+  --secondary-sidebar-bg-color: var(--om-bg);
+  --secondary-sidebar-fg-color: var(--om-fg);
+  --secondary-sidebar-backdrop-color: var(--om-bg);
+  --secondary-sidebar-border-color: var(--om-track);
+  --secondary-sidebar-shade-color: rgba(26, 27, 38, 0.0000);
+  --card-bg-color: var(--om-normal-fill);
+  --card-fg-color: var(--om-fg);
+  --card-shade-color: rgba(26, 27, 38, 0.0000);
+  --dialog-bg-color: var(--om-bg);
+  --dialog-fg-color: var(--om-fg);
+  --popover-bg-color: var(--om-popup-bg);
+  --popover-fg-color: var(--om-popup-fg);
+  --popover-shade-color: rgba(26, 27, 38, 0.0000);
+  --overview-bg-color: var(--om-bg);
+  --overview-fg-color: var(--om-fg);
+  --thumbnail-bg-color: var(--om-bg);
+  --thumbnail-fg-color: var(--om-fg);
+  --shade-color: rgba(26, 27, 38, 0.0000);
+  --scrollbar-outline-color: var(--om-bg);
+  --border-color: var(--om-normal-border);
+  --accent-color: var(--om-accent);
+  --accent-bg-color: var(--om-accent);
+  --accent-fg-color: var(--om-bg);
+  --destructive-color: var(--om-urgent);
+  --destructive-bg-color: var(--om-urgent);
+  --destructive-fg-color: var(--om-bg);
+  --success-color: var(--om-success);
+  --success-bg-color: var(--om-success);
+  --success-fg-color: var(--om-bg);
+  --warning-color: var(--om-warning);
+  --warning-bg-color: var(--om-warning);
+  --warning-fg-color: var(--om-bg);
+  --error-color: var(--om-urgent);
+  --error-bg-color: var(--om-urgent);
+  --error-fg-color: var(--om-bg);
+  --active-toggle-bg-color: var(--om-selected-fill);
+  --active-toggle-fg-color: var(--om-selected-text);
+  --slider-border-color: var(--om-popup-bg);
 }
 
-/* Sharp corners, Hyprland-inspired */
-* {
-    border-radius: 0;
-}
+/* Layer 0: Base reset — single monospace font, flat, padding-box fill (no border double-tint) */
+* { font-family: "JetBrainsMono Nerd Font", monospace; background-clip: padding-box; -gtk-icon-shadow: none; text-shadow: none; box-shadow: none; outline: none; }
+*:focus-visible { outline: none; }
+window, popover, tooltip, dialog { font-size: 12px; font-weight: normal; }
+window, window.background, dialog.background, .background { background-color: var(--om-bg); color: var(--om-fg); }
+window.csd, window.csd:backdrop, window.csd.tiled, window.solid-csd, window.solid-csd:backdrop, window.dialog, window.messagedialog, window.messagedialog.csd:not(.solid-csd), window.dialog-window.alert.csd:not(.solid-csd), dialog.floating sheet, bottom-sheet > sheet, bottom-sheet > sheet > outline { border-radius: 0px; box-shadow: none; outline: none; }
+
+/* Typography scale */
+.title-1, .large-title { font-size: 24px; font-weight: bold; }
+.title-2 { font-size: 16px; font-weight: bold; }
+.title-3 { font-size: 14px; font-weight: bold; }
+.title-4 { font-size: 13px; font-weight: bold; }
+.heading, .title, windowtitle .title { font-weight: bold; font-size: 12px; }
+.caption, .subtitle, windowtitle .subtitle, .caption-heading { font-size: 10px; }
+.caption-heading { font-weight: bold; }
+.body, .monospace { font-size: 12px; }
+.dim-label, .subtitle, label.dim-label, row .subtitle, .dimmed { color: var(--om-dim); opacity: 1; }
+label:disabled, *:disabled > label { color: var(--om-faint); }
+selection, *:selected selection, text selection, label selection, entry selection { background-color: var(--om-selection); color: var(--om-fg); }
+link, .link { color: var(--om-accent); }
+
+/* Layer 1: In-window surfaces — omarchy-ui (gtk/src/omarchy-css.c) */
+separator { background-color: var(--om-track); min-width: 1px; min-height: 1px; }
+paned > separator, navigation-split-view > separator, overlay-split-view > separator { background: var(--om-track); min-width: 1px; min-height: 1px; }
+headerbar { background: var(--om-bg); background-clip: border-box; color: var(--om-fg); border-bottom: 1px solid var(--om-track); min-height: 48px; padding: 2px 4px; border-radius: 0px 0px 0 0; }
+headerbar.flat, headerbar:backdrop { background: var(--om-bg); }
+toolbarview > .top-bar, toolbarview > .bottom-bar, actionbar > revealer > box { background: var(--om-bg); background-clip: border-box; }
+toolbarview > .top-bar.raised { box-shadow: none; border-bottom: 1px solid var(--om-track); }
+toolbarview > .bottom-bar.raised { box-shadow: none; border-top: 1px solid var(--om-track); }
+frame, frame > border, .frame { border: 1px solid var(--om-normal-border); border-radius: 0px; }
+scrolledwindow, viewport, scrolledwindow.frame, list.boxed-list frame, list.boxed-list .frame, frame.flat, .frame.flat { border: none; border-radius: 0px; }
+undershoot.top, undershoot.bottom, undershoot.left, undershoot.right { background: none; }
+.card { background: var(--om-normal-fill); color: var(--om-fg); border-radius: 0px; border-style: solid; border-width: 1px 1px 1px 1px; border-color: var(--om-normal-border); border-image: none; }
+.card:hover.activatable { background: var(--om-hover-fill); }
+
+/* Floating surfaces: popups, menus, tooltips, dialogs, toasts, banners */
+popover > contents, popover.background > contents { background: var(--om-popup-bg); color: var(--om-popup-fg); border-radius: 0px; padding: 1px; border-style: solid; border-width: 1px 1px 1px 1px; border-color: var(--om-normal-border); border-image: none; }
+popover.menu > contents { padding: 1px; }
+popover > arrow, popover.background > arrow, popover.menu > arrow { background: transparent; border: none; border-image: none; min-height: 0; min-width: 0; margin: 0; padding: 0; }
+tooltip, tooltip.background { background: var(--om-tooltip-bg); color: var(--om-tooltip-fg); border-radius: 0px; padding: 6px 10px; font-size: 11px; border-style: solid; border-width: 1px 1px 1px 1px; border-color: var(--om-normal-border); border-image: none; }
+tooltip > box { padding: 0; }
+toast { background: var(--om-popup-bg); color: var(--om-popup-fg); border-radius: 0px; border-style: solid; border-width: 1px 1px 1px 1px; border-color: var(--om-normal-border); border-image: none; }
+floating-sheet > dimming { background: var(--om-scrim); }
+dialog.alert > sheet, dialog sheet, floating-sheet > sheet.background, sheet, sheet.background, window.messagedialog, dialog.floating > sheet, window.dialog.message { background: var(--om-bg); border-radius: 0px; border-style: solid; border-width: 1px 1px 1px 1px; border-color: var(--om-normal-border); border-image: none; }
+dialog.alert .message-area .heading, window.messagedialog .title { font-size: 14px; font-weight: bold; }
+dialog.alert .response-area > button, window.messagedialog .dialog-action-area > button { border-radius: 0; font-size: 10px; }
+dialog.alert .response-area > button.suggested { background: var(--om-selected-fill); color: var(--om-selected-text); font-weight: bold; }
+dialog.alert .response-area > button.destructive { background: transparent; color: var(--om-urgent); border-color: var(--om-urgent-border); }
+dialog.alert .response-area > button.destructive:hover, dialog.alert .response-area > button.destructive:focus-visible { background: var(--om-urgent-fill); border-color: var(--om-urgent); }
+banner > revealer > widget, infobar > revealer > box { background: var(--om-normal-fill); color: var(--om-fg); border: none; }
+infobar > revealer > box { padding: 6px 12px; }
+infobar.info > revealer > box { border-left: 2px solid var(--om-accent); }
+infobar.warning > revealer > box { border-left: 2px solid var(--om-warning); }
+infobar.error > revealer > box { border-left: 2px solid var(--om-urgent); }
+
+/* Layer 2: Controls — omarchy-ui foreground glass */
+button { min-height: 14px; min-width: 6px; padding: 6px 10px; border-radius: 0px; background: var(--om-normal-fill); color: var(--om-fg); font-weight: normal; border-style: solid; border-width: 1px 1px 1px 1px; border-color: var(--om-normal-border); border-image: none; }
+button.flat, headerbar button:not(.suggested-action):not(.destructive-action), toolbarview > .bottom-bar button:not(.suggested-action):not(.destructive-action), .toolbar button, button.image-button.flat, actionbar button, searchbar button, popover button.flat, .linked.flat button, menubutton.flat > button, calendar > header > button { background: transparent; border-style: solid; border-width: 1px 1px 1px 1px; border-color: transparent; border-image: none; }
+button:hover, button:focus-visible, button.flat:hover, button.flat:focus-visible, headerbar button:not(.suggested-action):not(.destructive-action):hover, headerbar button:not(.suggested-action):not(.destructive-action):focus-visible, toolbarview > .bottom-bar button:not(.suggested-action):not(.destructive-action):hover, toolbarview > .bottom-bar button:not(.suggested-action):not(.destructive-action):focus-visible, .toolbar button:hover, actionbar button:hover, menubutton.flat > button:hover, calendar > header > button:hover { background: var(--om-hover-fill); border-style: solid; border-width: 1px 1px 1px 1px; border-color: var(--om-hover-border); border-image: none; }
+button:checked, togglebutton:checked, button.flat:checked, headerbar button:not(.suggested-action):not(.destructive-action):checked, toolbarview > .bottom-bar button:not(.suggested-action):not(.destructive-action):checked, .toolbar button:checked, popover button.flat:checked, button.suggested-action, button.default { background: var(--om-selected-fill); color: var(--om-selected-text); font-weight: bold; border-style: solid; border-width: 1px 1px 1px 1px; border-color: var(--om-normal-border); border-image: none; }
+button:checked:hover, button:checked:focus-visible, button.suggested-action:hover, button.suggested-action:focus-visible, headerbar button:not(.suggested-action):not(.destructive-action):checked:hover, headerbar button:not(.suggested-action):not(.destructive-action):checked:focus-visible, toolbarview > .bottom-bar button:not(.suggested-action):not(.destructive-action):checked:hover, toolbarview > .bottom-bar button:not(.suggested-action):not(.destructive-action):checked:focus-visible { background: var(--om-hover-fill); border-style: solid; border-width: 1px 1px 1px 1px; border-color: var(--om-hover-border); border-image: none; }
+button:active, button:checked:active, button.flat:active, headerbar button:not(.suggested-action):not(.destructive-action):active, toolbarview > .bottom-bar button:not(.suggested-action):not(.destructive-action):active { background: var(--om-pressed); }
+button:disabled { background: transparent; color: var(--om-faint); }
+button.destructive-action { background: transparent; color: var(--om-urgent); border-style: solid; border-color: var(--om-urgent-border); border-image: none; }
+button.destructive-action:hover, button.destructive-action:focus-visible { background: var(--om-urgent-fill); border-color: var(--om-urgent); }
+button.circular, button.pill, menubutton.circular > button, menubutton.pill > button, menubutton.suggested-action, menubutton.opaque, menubutton.card > button { border-radius: 0px; }
+button.image-button { min-width: 14px; padding-left: 6px; padding-right: 6px; }
+windowcontrols > button, windowcontrols > button.image-button { min-width: 26px; min-height: 26px; padding: 0; margin: 0 2px; border-radius: 0px; }
+windowcontrols > button > image { background: none; padding: 0; border-radius: 0; }
+.linked > button, .linked > button:first-child, .linked > button:last-child, .linked > entry, .linked > entry:first-child, .linked > entry:last-child, .linked > spinbutton, .linked > spinbutton:first-child, .linked > spinbutton:last-child, .linked > menubutton > button, .linked > dropdown > button { border-radius: 0px; }
+.linked:not(.vertical) > button:not(:first-child):not(.combo), .linked:not(.vertical) > menubutton:not(:first-child) > button { margin-left: 6px; }
+splitbutton, toggle-group, toggle-group > toggle, toggle-group.round, toggle-group.round toggle { border-radius: 0px; }
+toggle-group.flat { background: transparent; box-shadow: none; }
+splitbutton > button, splitbutton > button:hover, splitbutton > button:focus-visible, splitbutton > button:checked, splitbutton > button:active, splitbutton > button:disabled { border-right-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+splitbutton > menubutton > button { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+splitbutton > separator { min-width: 0; background: transparent; }
+colorswatch, colorswatch > overlay, colorswatch.top, colorswatch.top > overlay, colorswatch.bottom, colorswatch.bottom > overlay, colorswatch.left, colorswatch.right, colorswatch#add-color-button > overlay, button.color > colorswatch:only-child, button.color > colorswatch:only-child > overlay { border-radius: 0px; }
+menubutton > button > box > arrow, dropdown arrow, combobox arrow, expander-widget > title > expander { color: var(--om-fg-darker-12); }
+
+/* Inputs: bordered at rest */
+entry, spinbutton, passwordentry, searchentry, .entry { min-height: 30px; padding: 0 10px; border-radius: 0px; background: var(--om-normal-fill); color: var(--om-fg); caret-color: var(--om-fg); border-style: solid; border-width: 1px 1px 1px 1px; border-color: var(--om-normal-border); border-image: none; }
+entry:hover, spinbutton:hover, searchentry:hover, passwordentry:hover, .entry:hover { background: var(--om-hover-fill); border-style: solid; border-width: 1px 1px 1px 1px; border-color: var(--om-hover-border); border-image: none; }
+entry:focus-within, spinbutton:focus-within, searchentry:focus-within, passwordentry:focus-within, .entry:focus-within { background: var(--om-focus-fill); border-style: solid; border-width: 1px 1px 1px 1px; border-color: var(--om-focus-border); border-image: none; }
+entry:disabled, spinbutton:disabled { color: var(--om-faint); }
+text > placeholder, entry > text > placeholder, entry placeholder { color: var(--om-faint); opacity: 1; }
+entry image, searchentry image { color: var(--om-dim); }
+entry button, passwordentry button, searchentry button, row.entry button,
+entry button:hover, entry button:focus-visible, entry button:active, entry button:disabled,
+passwordentry button:hover, passwordentry button:focus-visible, passwordentry button:active, passwordentry button:disabled,
+searchentry button:hover, searchentry button:focus-visible, searchentry button:active, searchentry button:disabled,
+row.entry button:hover, row.entry button:focus-visible, row.entry button:active, row.entry button:disabled { border: none; border-image: none; background: transparent; min-height: 0; padding: 0 4px; }
+entry button:hover, passwordentry button:hover, searchentry button:hover, row.entry button:hover { background: var(--om-hover-fill); }
+entry button:active, passwordentry button:active, searchentry button:active, row.entry button:active { background: var(--om-pressed); }
+spinbutton { padding: 0; }
+spinbutton > text { padding: 0 10px; border: none; background: transparent; }
+spinbutton > button, spinbutton > button.image-button, spinbutton > button:hover, spinbutton > button:focus-visible, spinbutton > button:active, spinbutton > button:checked, spinbutton > button:disabled, spinbutton > button.image-button:hover, spinbutton > button.image-button:focus-visible, spinbutton > button.image-button:active, spinbutton > button.image-button:checked, spinbutton > button.image-button:disabled { border: none; border-image: none; background: transparent; min-width: 24px; min-height: 0; padding: 0; border-radius: 0px; margin: 1px; }
+spinbutton > button:hover, spinbutton > button.image-button:hover { background: var(--om-hover-fill); }
+spinbutton > button:active, spinbutton > button.image-button:active { background: var(--om-pressed); }
+combobox, combobox > box.linked { border: none; background: transparent; }
+combobox > box.linked:not(.vertical) > button.combo:not(:first-child), combobox > .linked:not(.vertical) > button.combo:not(:first-child) { margin-left: 0; }
+combobox > box.linked > entry:not(:only-child), combobox > .linked > entry:not(:only-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+combobox > box.linked > entry:focus-within + button.combo, combobox > .linked > entry:focus-within + button.combo { background: var(--om-focus-fill); border-style: solid; border-width: 1px 1px 1px 1px; border-color: var(--om-focus-border); border-image: none; }
+combobox > box.linked > entry + button.combo, combobox > box.linked > entry + button.combo:hover, combobox > box.linked > entry + button.combo:focus-visible, combobox > box.linked > entry + button.combo:checked, combobox > box.linked > entry + button.combo:active, combobox > box.linked > entry + button.combo:disabled,
+combobox > box.linked > entry:focus-within + button.combo, combobox > box.linked > entry:focus-within + button.combo:hover, combobox > box.linked > entry:focus-within + button.combo:focus-visible, combobox > box.linked > entry:focus-within + button.combo:checked, combobox > box.linked > entry:focus-within + button.combo:active,
+combobox > .linked > entry + button.combo, combobox > .linked > entry + button.combo:hover, combobox > .linked > entry + button.combo:focus-visible, combobox > .linked > entry + button.combo:checked, combobox > .linked > entry + button.combo:active, combobox > .linked > entry + button.combo:disabled,
+combobox > .linked > entry:focus-within + button.combo, combobox > .linked > entry:focus-within + button.combo:hover, combobox > .linked > entry:focus-within + button.combo:focus-visible, combobox > .linked > entry:focus-within + button.combo:checked, combobox > .linked > entry:focus-within + button.combo:active { border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+textview, textview > text { background: transparent; color: var(--om-fg); caret-color: var(--om-fg); }
+textview.view, .frame > textview { background: var(--om-normal-fill); border-radius: 0px; border-style: solid; border-width: 1px 1px 1px 1px; border-color: var(--om-normal-border); border-image: none; padding: 6px 10px; }
+textview.view:focus-within, textview.view:focus, .frame > textview:focus-within, .frame > textview:focus { background: var(--om-focus-fill); border-style: solid; border-width: 1px 1px 1px 1px; border-color: var(--om-focus-border); border-image: none; }
+frame textview.view, frame textview.view:focus-within, frame textview.view:focus,
+list.boxed-list textview.view, list.boxed-list textview.view:focus-within, list.boxed-list textview.view:focus,
+.card textview.view, .card textview.view:focus-within, .card textview.view:focus { border: none; border-image: none; border-radius: 0; }
+
+/* Switch, Check, Radio */
+switch { min-width: 40px; min-height: 20px; padding: 0; border-radius: 0px; background: var(--om-normal-fill); border: 1px solid var(--om-normal-border); border-image: none; }
+switch:checked { background: var(--om-selected-fill); border-color: transparent; }
+switch > slider { min-width: 16px; min-height: 16px; margin: 2px; border-radius: 0px; background: var(--om-knob-off); border: none; }
+switch:checked > slider { background: var(--om-selected-text); }
+switch > image { color: transparent; }
+switch:hover, switch:focus-visible { outline: 1px solid var(--om-hover-border); outline-offset: 5px; }
+switch:disabled { opacity: 0.5; }
+
+check, radio { min-width: 14px; min-height: 14px; margin: 0 8px 0 0; padding: 0; background: var(--om-normal-fill); color: var(--om-accent); -gtk-icon-size: 14px; border: 1px solid var(--om-normal-border); border-image: none; border-radius: 0px; }
+radio { border-radius: 50%; }
+check:checked, radio:checked, check:indeterminate { background: var(--om-selected-fill); border-color: var(--om-normal-border); color: var(--om-accent); }
+check:hover, radio:hover, checkbutton:hover check, checkbutton:hover radio, checkbutton:focus-visible check, checkbutton:focus-visible radio { background: var(--om-hover-fill); border-color: var(--om-hover-border); }
+check:disabled, radio:disabled { background: transparent; color: var(--om-faint); border-color: var(--om-track); }
+checkbutton { padding: 0; border-radius: 0px; }
+checkbutton > label { margin-left: 0; }
+
+/* Scale, ProgressBar, Scrollbar */
+scale { padding: 9px 7px; min-height: 4px; }
+scale > trough { min-height: 4px; min-width: 4px; border-radius: 2px; background: var(--om-selected-fill); border: none; }
+scale > trough > highlight { background: var(--om-fg); border-radius: 2px; border: none; margin: 0; min-height: 4px; }
+scale > trough > fill { background: transparent; }
+scale > trough > slider { min-width: 10px; min-height: 10px; margin: -5px; border-radius: 50%; background: var(--om-fg); border: 2px solid var(--om-popup-bg); }
+scale > marks > mark > indicator { background: var(--om-popup-bg); min-width: 2px; min-height: 8px; }
+scale value { color: var(--om-dim); font-size: 11px; }
+
+progressbar > trough, levelbar > trough { min-height: 6px; border-radius: 0px; background: var(--om-track); border: none; padding: 0; }
+progressbar > trough > progress, progressbar > trough > progress.left, progressbar > trough > progress.right, progressbar > trough > progress.top, progressbar > trough > progress.bottom { min-height: 6px; border-radius: 0px; background: var(--om-accent); border: none; margin: 0; }
+levelbar > trough > block { border: none; border-radius: 0px; }
+levelbar > trough > block.filled { background: var(--om-fg); border-radius: 0px; }
+levelbar > trough > block.empty { background: transparent; }
+levelbar > trough > block.low { background: var(--om-warning); }
+levelbar > trough > block.high, levelbar > trough > block.full { background: var(--om-success); }
+progressbar > text { color: var(--om-dim); font-size: 10px; }
+
+scrollbar { background: transparent; border: none; }
+scrollbar > range > trough { background: var(--om-track); border-radius: 0px; min-width: 6px; min-height: 6px; }
+scrollbar > range > trough > slider { background: var(--om-normal-border); border-radius: 0px; min-width: 6px; min-height: 6px; margin: 0; border: none; }
+scrollbar.vertical > range > trough > slider { min-height: 24px; }
+scrollbar.horizontal > range > trough > slider { min-width: 24px; }
+scrollbar > range > trough > slider:hover, scrollbar > range > trough > slider:active { background: var(--om-dim); }
+scrollbar.overlay-indicator:not(.hovering) > range > trough { background: transparent; }
+scrollbar.overlay-indicator.vertical:not(.hovering) > range > trough > slider { min-width: 3px; }
+scrollbar.overlay-indicator.horizontal:not(.hovering) > range > trough > slider { min-height: 3px; }
+
+/* Layer 3: Lists, Menus, Tabs, Sidebars, Calendar */
+list, listview, columnview, gridview, treeview { background: transparent; color: var(--om-fg); border: none; }
+list.boxed-list, listview.boxed-list, list.content, list.boxed-list-separate > row { background: var(--om-normal-fill); color: var(--om-fg); border-radius: 0px; border-style: solid; border-width: 1px 1px 1px 1px; border-color: var(--om-normal-border); border-image: none; }
+list > row, listview > row, gridview > child, columnview > listview > row, flowbox > flowboxchild { border-radius: 0px; padding: 0; min-height: 28px; background: transparent; border: none; }
+list.boxed-list > row, list.boxed-list > row:first-child, list.boxed-list > row:last-child, list.boxed-list > row:only-child, list.content > row, list.content > row:first-child, list.content > row:last-child, list.content > row:only-child { border-radius: 0; border-bottom: 1px solid var(--om-track); padding: 6px 12px; }
+list.boxed-list > row:last-child, list.content > row:last-child { border-bottom: none; }
+list.boxed-list > row.entry, list.content > row.entry { margin: 2px 0; border-style: solid; border-width: 1px 1px 1px 1px; border-color: transparent; border-image: none; }
+list.boxed-list > row.entry:hover, list.content > row.entry:hover { border-style: solid; border-width: 1px 1px 1px 1px; border-color: var(--om-hover-border); border-image: none; }
+list.boxed-list > row.entry:focus-within, list.content > row.entry:focus-within { border-style: solid; border-width: 1px 1px 1px 1px; border-color: var(--om-focus-border); border-image: none; }
+list > row:hover, listview > row:hover, gridview > child:hover, flowbox > flowboxchild:hover, list > row:focus-visible, listview > row:focus-visible, gridview > child:focus-visible, flowbox > flowboxchild:focus-visible { background: var(--om-hover-fill); }
+list > row:selected, listview > row:selected, gridview > child:selected, flowbox > flowboxchild:selected, columnview > listview > row:selected { background: var(--om-selected-fill); color: var(--om-selected-text); }
+list > row:active, listview > row:active, flowbox > flowboxchild:active { background: var(--om-pressed); }
+row.expander list.nested { background: transparent; }
+row.expander list.nested > row { border: none; }
+row .title, row label.title { font-weight: normal; font-size: 12px; }
+row.property .subtitle { color: var(--om-fg); }
+row.property .title { color: var(--om-dim); }
+preferencesgroup > box > label.heading, .preferences-group-title, stacksidebar row label { font-size: 10px; }
+preferencesgroup .header label.heading, preferencesgroup .header .heading, preferencesgroup > box > box > label.heading { color: var(--om-dim); font-weight: bold; font-size: 10px; }
+columnview > header > button { background: transparent; border: none; border-image: none; color: var(--om-dim); font-weight: bold; font-size: 10px; border-bottom: 1px solid var(--om-track); }
+columnview > header > button:hover { background: var(--om-hover-fill); color: var(--om-fg); }
+
+popover.menu modelbutton, popover.menu menuitem, popover modelbutton { min-height: 28px; padding: 0 10px; border-radius: 0px; color: var(--om-popup-fg); background: transparent; }
+popover.menu modelbutton:hover, popover.menu modelbutton:selected, popover.menu modelbutton:focus-visible, popover modelbutton:hover, popover.menu menuitem:hover { background: var(--om-hover-fill); color: var(--om-hover-text); }
+popover.menu modelbutton:active { background: var(--om-pressed); }
+popover.menu check, popover.menu radio { background: transparent; border: none; border-image: none; color: var(--om-accent); }
+popover.menu separator { margin: 2px 0; }
+popover.menu accelerator, modelbutton accelerator { color: var(--om-dim); }
+dropdown > popover listview > row, combobox popover row { min-height: 28px; padding: 0 10px; border-radius: 0px; }
+dropdown > popover listview > row:selected { background: transparent; color: var(--om-popup-fg); }
+dropdown > popover listview > row:hover, dropdown > popover listview > row:focus-visible { background: var(--om-hover-fill); }
+dropdown > button, combobox > button, combobox > box > button.combo { min-height: 28px; padding: 0 8px 0 10px; }
+dropdown:disabled arrow, combobox:disabled arrow { color: var(--om-faint); }
+dropdown > popover check, dropdown > popover row image { color: var(--om-accent); }
+
+notebook, notebook.frame, notebook > header, notebook > stack { background: transparent; border: none; padding: 0; }
+notebook > header.top { border-bottom: 1px solid var(--om-track); }
+notebook > header.bottom { border-top: 1px solid var(--om-track); }
+notebook > header.left { border-right: 1px solid var(--om-track); }
+notebook > header.right { border-left: 1px solid var(--om-track); }
+notebook > header > tabs { margin: 0; padding: 0; }
+notebook > header > tabs > tab, stackswitcher > button, stackswitcher > button:active, stackswitcher > button:disabled, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action), headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):active, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):disabled, viewswitcher button, viewswitcher button:active, viewswitcher button:disabled, headerbar viewswitcher button:not(.suggested-action):not(.destructive-action), headerbar viewswitcher button:not(.suggested-action):not(.destructive-action):active, headerbar viewswitcher button:not(.suggested-action):not(.destructive-action):disabled, inline-view-switcher > toggle-group > toggle, inline-view-switcher > toggle-group > toggle:active, inline-view-switcher > toggle-group > toggle:disabled, toggle-group.flat > toggle, toggle-group.flat > toggle:active, toggle-group.flat > toggle:disabled, tabbar tab { padding: 6px 10px; margin: 0 2px 0 0; border-radius: 0px; background: transparent; color: var(--om-dim); border: none; border-image: none; box-shadow: none; outline: none; min-height: 0; }
+notebook > header > tabs > tab:hover, stackswitcher > button:hover, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):hover, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):focus-visible, viewswitcher button:hover, headerbar viewswitcher button:not(.suggested-action):not(.destructive-action):hover, headerbar viewswitcher button:not(.suggested-action):not(.destructive-action):focus-visible, inline-view-switcher > toggle-group > toggle:hover, inline-view-switcher > toggle-group > toggle:focus-visible, toggle-group.flat > toggle:hover, toggle-group.flat > toggle:focus-visible, tabbar tab:hover { background: var(--om-hover-fill); color: var(--om-fg); border: none; border-image: none; box-shadow: none; outline: none; }
+notebook > header > tabs > tab:checked, stackswitcher > button:checked, stackswitcher > button.toggle:checked, stackswitcher > button:checked:hover, stackswitcher > button:checked:focus-visible, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):checked, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):checked:hover, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):checked:focus-visible, viewswitcher button:checked, viewswitcher button.flat:checked, viewswitcher button:checked:hover, viewswitcher button:checked:focus-visible, headerbar viewswitcher button:not(.suggested-action):not(.destructive-action):checked, headerbar viewswitcher button:not(.suggested-action):not(.destructive-action):checked:hover, headerbar viewswitcher button:not(.suggested-action):not(.destructive-action):checked:focus-visible, toolbarview > .bottom-bar viewswitcher button:not(.suggested-action):not(.destructive-action):checked, toolbarview > .bottom-bar viewswitcher button:not(.suggested-action):not(.destructive-action):checked:hover, toolbarview > .bottom-bar viewswitcher button:not(.suggested-action):not(.destructive-action):checked:focus-visible, inline-view-switcher > toggle-group > toggle:checked, inline-view-switcher > toggle-group > toggle:checked:hover, inline-view-switcher > toggle-group > toggle:checked:focus-visible, toggle-group.flat > toggle:checked, toggle-group.flat > toggle:checked:hover, toggle-group.flat > toggle:checked:focus-visible, tabbar tab:selected { color: var(--om-selected-text); font-weight: bold; background: transparent; border: none; border-image: none; outline: none; box-shadow: inset 0 -2px var(--om-accent); }
+
+.navigation-sidebar > row, stacksidebar row, placessidebar row { min-height: 28px; padding: 0 10px; border-radius: 0px; }
+.navigation-sidebar > child, .navigation-sidebar > flowboxchild { border-radius: 0px; }
+.navigation-sidebar > row:selected, .navigation-sidebar > row:selected .title, .navigation-sidebar > row:selected label, stacksidebar row:selected, stacksidebar row:selected label, placessidebar row:selected, placessidebar row:selected label { background: var(--om-selected-fill); color: var(--om-selected-text); font-weight: bold; }
+.navigation-sidebar > row:selected .title, .navigation-sidebar > row:selected label, stacksidebar row:selected label, placessidebar row:selected label { background: transparent; }
+
+calendar { color: var(--om-fg); border: 1px solid var(--om-normal-border); border-radius: 0px; }
+calendar > header { border: none; }
+calendar > grid > label { border-radius: 0px; }
+calendar > grid > label.today { color: var(--om-accent); font-weight: bold; box-shadow: none; }
+calendar > grid > label:selected { background: var(--om-selected-fill); color: var(--om-selected-text); border-radius: 0px; }
+spinner { color: var(--om-fg); }
+statuspage > scrolledwindow > viewport > box > clamp > box > .title { font-size: 16px; }
+statuspage .description { color: var(--om-dim); }
+avatar { background: var(--om-selected-fill); color: var(--om-fg); border-radius: 0px; }
+label.osd, .osd, button.osd, .toolbar.osd, video image.osd, searchbar > revealer > box .close { background: var(--om-popup-bg); color: var(--om-popup-fg); border-radius: 0px; }
+checkbutton.grouped, checkbutton.selection-mode, checkbutton.selection-mode check, checkbutton.selection-mode radio, shortcut-label, shortcut-label .keycap, tabbar tab button.image-button, dnd tab, dnd tab button.image-button, tabthumbnail, tabthumbnail .card picture, tabthumbnail button, tabthumbnail button > image, view-switcher-sidebar .indicator, indicatorbin > indicator, indicatorbin > mask, .view:selected, .view:selected:focus, textview > text:selected, iconview:selected, window.about .main-page .app-version, dialog.about .main-page .app-version { border-radius: 0px; }
+menubar > item:hover, menubar > item:selected { background: var(--om-hover-fill); border-radius: 0px; }
+
+/* libomarchy-gtk-1 kit widget guards (prevent PRIORITY_USER rules from clobbering Omarchy* widgets) */
+omarchy-text-field > text, omarchy-number-field text, omarchy-text-area textview, omarchy-text-area textview > text, omarchy-password-field > text, omarchy-search-field > text { background: transparent; color: var(--om-fg); caret-color: var(--om-fg); font-size: 12px; padding: 0; border: none; border-image: none; min-height: 0; }
+omarchy-text-field > text > placeholder, omarchy-password-field > text > placeholder, omarchy-search-field > text > placeholder, omarchy-text-area placeholder { color: var(--om-faint); }
+omarchy-text-field selection, omarchy-number-field selection, omarchy-text-area selection, omarchy-password-field selection, omarchy-search-field selection { background-color: var(--om-selection); color: var(--om-fg); }
+omarchy-number-field text { color: var(--om-fg); }
+omarchy-popup, popover.omarchy-popup > contents { background: transparent; border: none; border-image: none; padding: 0; border-radius: 0; }
+popover.omarchy-popup { background: transparent; }
+popover.omarchy-popup > arrow { background: transparent; border: none; border-image: none; min-height: 0; min-width: 0; }

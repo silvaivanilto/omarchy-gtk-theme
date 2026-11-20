@@ -1,7 +1,13 @@
 import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
-import Gio from 'gi://Gio';
+
+import {
+    applyMargins,
+    bindThemeSpacing,
+    createPageScaffold,
+    createPreferencesSection,
+} from '../components/PageHelpers.js';
 
 /**
  * ListsPage - Showcases list boxes, list views, and tree views
@@ -15,30 +21,7 @@ export const ListsPage = GObject.registerClass(
         }
 
         _buildUI() {
-            // Create toolbar view
-            const toolbarView = new Adw.ToolbarView();
-
-            // Header bar
-            const headerBar = new Adw.HeaderBar();
-            toolbarView.add_top_bar(headerBar);
-
-            // Main content
-            const scrolledWindow = new Gtk.ScrolledWindow({
-                vexpand: true,
-            });
-
-            const clamp = new Adw.Clamp({
-                maximum_size: 800,
-                margin_top: 24,
-                margin_bottom: 24,
-                margin_start: 12,
-                margin_end: 12,
-            });
-
-            const mainBox = new Gtk.Box({
-                orientation: Gtk.Orientation.VERTICAL,
-                spacing: 24,
-            });
+            const {toolbarView, mainBox} = createPageScaffold();
 
             // Simple ListBox
             const listBox = new Gtk.ListBox({
@@ -46,29 +29,17 @@ export const ListsPage = GObject.registerClass(
             });
 
             for (let i = 1; i <= 3; i++) {
-                const label = new Gtk.Label({
-                    label: `List Item ${i}`,
-                    xalign: 0,
-                    margin_start: 12,
-                    margin_end: 12,
-                    margin_top: 12,
-                    margin_bottom: 12,
-                });
+                const label = bindThemeSpacing(
+                    new Gtk.Label({
+                        label: `List Item ${i}`,
+                        xalign: 0,
+                    }),
+                    (sp, w) => applyMargins(w, sp.rowPaddingX)
+                );
                 listBox.append(label);
             }
 
-            const listFrame = new Gtk.Frame({
-                child: listBox,
-            });
-
-            const listGroup = new Adw.PreferencesGroup({
-                title: 'Simple ListBox',
-            });
-            const listRow = new Adw.PreferencesRow();
-            listRow.set_child(listFrame);
-            listGroup.add(listRow);
-
-            mainBox.append(listGroup);
+            mainBox.append(createPreferencesSection('Simple ListBox', [listBox]));
 
             // Adwaita Action Rows
             const actionGroup = new Adw.PreferencesGroup({
@@ -81,7 +52,7 @@ export const ListsPage = GObject.registerClass(
                 activatable: true,
             });
             const icon1 = new Gtk.Image({
-                icon_name: 'emblem-default-symbolic',
+                icon_name: 'object-select-symbolic',
             });
             actionRow1.add_prefix(icon1);
 
@@ -156,15 +127,16 @@ export const ListsPage = GObject.registerClass(
             mainBox.append(checkGroup);
 
             // Flow Box
-            const flowBox = new Gtk.FlowBox({
-                selection_mode: Gtk.SelectionMode.NONE,
-                column_spacing: 12,
-                row_spacing: 12,
-                margin_start: 12,
-                margin_end: 12,
-                margin_top: 12,
-                margin_bottom: 12,
-            });
+            const flowBox = bindThemeSpacing(
+                new Gtk.FlowBox({
+                    selection_mode: Gtk.SelectionMode.NONE,
+                }),
+                (sp, w) => {
+                    applyMargins(w, sp.rowPaddingX);
+                    w.column_spacing = sp.rowPaddingX;
+                    w.row_spacing = sp.rowPaddingX;
+                }
+            );
 
             for (let i = 1; i <= 6; i++) {
                 const button = new Gtk.Button({
@@ -175,24 +147,8 @@ export const ListsPage = GObject.registerClass(
                 flowBox.append(button);
             }
 
-            const flowFrame = new Gtk.Frame({
-                child: flowBox,
-            });
+            mainBox.append(createPreferencesSection('Flow Box', [flowBox]));
 
-            const flowGroup = new Adw.PreferencesGroup({
-                title: 'Flow Box',
-            });
-            const flowRow = new Adw.PreferencesRow();
-            flowRow.set_child(flowFrame);
-            flowGroup.add(flowRow);
-
-            mainBox.append(flowGroup);
-
-            clamp.set_child(mainBox);
-            scrolledWindow.set_child(clamp);
-            toolbarView.set_content(scrolledWindow);
-
-            // Set the toolbar view as the child of this Bin
             this.set_child(toolbarView);
         }
     }

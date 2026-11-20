@@ -2,6 +2,13 @@ import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 
+import {
+    applyMargins,
+    bindThemeSpacing,
+    createPageScaffold,
+    createPreferencesSection,
+} from '../components/PageHelpers.js';
+
 /**
  * ContainersPage - Showcases container widgets
  */
@@ -14,104 +21,85 @@ export const ContainersPage = GObject.registerClass(
         }
 
         _buildUI() {
-            // Create toolbar view
-            const toolbarView = new Adw.ToolbarView();
-
-            // Header bar
-            const headerBar = new Adw.HeaderBar();
-            toolbarView.add_top_bar(headerBar);
-
-            // Main content
-            const scrolledWindow = new Gtk.ScrolledWindow({
-                vexpand: true,
-            });
-
-            const clamp = new Adw.Clamp({
-                maximum_size: 800,
-                margin_top: 24,
-                margin_bottom: 24,
-                margin_start: 12,
-                margin_end: 12,
-            });
-
-            const mainBox = new Gtk.Box({
-                orientation: Gtk.Orientation.VERTICAL,
-                spacing: 24,
-            });
+            const {toolbarView, mainBox} = createPageScaffold();
 
             // Box Container
-            const hBox = new Gtk.Box({
-                orientation: Gtk.Orientation.HORIZONTAL,
-                spacing: 12,
-                margin_start: 12,
-                margin_end: 12,
-                margin_top: 12,
-                margin_bottom: 12,
-            });
+            const hBox = bindThemeSpacing(
+                new Gtk.Box({
+                    orientation: Gtk.Orientation.HORIZONTAL,
+                }),
+                (sp, w) => {
+                    applyMargins(w, sp.rowPaddingX);
+                    w.spacing = sp.rowPaddingX;
+                }
+            );
             hBox.append(new Gtk.Button({label: 'Button 1'}));
             hBox.append(new Gtk.Button({label: 'Button 2'}));
             hBox.append(new Gtk.Button({label: 'Button 3'}));
 
-            mainBox.append(this._createFrameSection('Box (Horizontal)', hBox));
+            mainBox.append(createPreferencesSection('Box (Horizontal)', [hBox]));
 
             // Frame
-            const frame = new Gtk.Frame({
-                margin_start: 12,
-                margin_end: 12,
-                margin_top: 12,
-                margin_bottom: 12,
-            });
-            const frameLabel = new Gtk.Label({
-                label: 'Content inside a frame',
-                margin_start: 24,
-                margin_end: 24,
-                margin_top: 24,
-                margin_bottom: 24,
-            });
+            const frame = new Gtk.Frame();
+            const frameLabel = bindThemeSpacing(
+                new Gtk.Label({
+                    label: 'Content inside a frame',
+                }),
+                (sp, w) => applyMargins(w, sp.panelPadding)
+            );
             frame.set_child(frameLabel);
 
-            mainBox.append(this._createFrameSection('Frame', frame));
+            const frameBox = bindThemeSpacing(
+                new Gtk.Box({
+                    orientation: Gtk.Orientation.VERTICAL,
+                }),
+                (sp, w) => {
+                    w.spacing = sp.rowPaddingX;
+                }
+            );
+            frameBox.append(
+                new Gtk.Label({
+                    label: 'Frame',
+                    halign: Gtk.Align.START,
+                    css_classes: ['heading'],
+                })
+            );
+            frameBox.append(frame);
+            mainBox.append(frameBox);
 
             // Paned
+            const startPaneLabel = bindThemeSpacing(
+                new Gtk.Label({label: 'Left Pane'}),
+                (sp, w) => applyMargins(w, sp.rowPaddingX)
+            );
+            const endPaneLabel = bindThemeSpacing(
+                new Gtk.Label({label: 'Right Pane'}),
+                (sp, w) => applyMargins(w, sp.rowPaddingX)
+            );
             const paned = new Gtk.Paned({
                 orientation: Gtk.Orientation.HORIZONTAL,
-                start_child: new Gtk.Label({
-                    label: 'Left Pane',
-                    margin_start: 12,
-                    margin_end: 12,
-                    margin_top: 12,
-                    margin_bottom: 12,
-                }),
-                end_child: new Gtk.Label({
-                    label: 'Right Pane',
-                    margin_start: 12,
-                    margin_end: 12,
-                    margin_top: 12,
-                    margin_bottom: 12,
-                }),
+                start_child: startPaneLabel,
+                end_child: endPaneLabel,
                 wide_handle: true,
                 height_request: 100,
             });
 
-            mainBox.append(this._createFrameSection('Paned', paned));
+            mainBox.append(createPreferencesSection('Paned', [paned]));
 
             // Notebook (Tabs)
             const notebook = new Gtk.Notebook();
 
             for (let i = 1; i <= 3; i++) {
-                const label = new Gtk.Label({
-                    label: `Content of Tab ${i}`,
-                    margin_start: 24,
-                    margin_end: 24,
-                    margin_top: 24,
-                    margin_bottom: 24,
-                });
+                const label = bindThemeSpacing(
+                    new Gtk.Label({label: `Content of Tab ${i}`}),
+                    (sp, w) => applyMargins(w, sp.panelPadding)
+                );
                 const tabLabel = new Gtk.Label({label: `Tab ${i}`});
                 notebook.append_page(label, tabLabel);
             }
 
             mainBox.append(
-                this._createFrameSection('Notebook (Tabs)', notebook)
+                createPreferencesSection('Notebook (Tabs)', [notebook])
             );
 
             // Stack with Sidebar
@@ -137,23 +125,24 @@ export const ContainersPage = GObject.registerClass(
 
             const stackSidebar = new Gtk.StackSidebar({
                 stack: stack,
+                vexpand: true,
             });
 
-            const stackBox = new Gtk.Box({
-                orientation: Gtk.Orientation.HORIZONTAL,
-                spacing: 12,
-            });
-            stackBox.append(stackSidebar);
-            stackBox.append(
-                new Gtk.Separator({
-                    orientation: Gtk.Orientation.VERTICAL,
-                })
+            const stackBox = bindThemeSpacing(
+                new Gtk.Box({
+                    orientation: Gtk.Orientation.HORIZONTAL,
+                    height_request: 130,
+                }),
+                (sp, w) => {
+                    w.spacing = sp.rowPaddingX;
+                }
             );
+            stackBox.append(stackSidebar);
             stackBox.append(stack);
             stack.hexpand = true;
 
             mainBox.append(
-                this._createFrameSection('Stack with Sidebar', stackBox)
+                createPreferencesSection('Stack with Sidebar', [stackBox])
             );
 
             // Stack Switcher
@@ -174,36 +163,40 @@ export const ContainersPage = GObject.registerClass(
                 halign: Gtk.Align.CENTER,
             });
 
-            const switcherBox = new Gtk.Box({
-                orientation: Gtk.Orientation.VERTICAL,
-                spacing: 12,
-                margin_start: 12,
-                margin_end: 12,
-                margin_top: 12,
-                margin_bottom: 12,
-            });
+            const switcherBox = bindThemeSpacing(
+                new Gtk.Box({
+                    orientation: Gtk.Orientation.VERTICAL,
+                }),
+                (sp, w) => {
+                    applyMargins(w, sp.rowPaddingX);
+                    w.spacing = sp.rowPaddingX;
+                }
+            );
             switcherBox.append(stackSwitcher);
             switcherBox.append(new Gtk.Separator());
             switcherBox.append(stack2);
 
             mainBox.append(
-                this._createFrameSection('Stack Switcher', switcherBox)
+                createPreferencesSection('Stack Switcher', [switcherBox])
             );
 
             // Adwaita Carousel
             const carousel = new Adw.Carousel({
                 height_request: 150,
+                overflow: Gtk.Overflow.HIDDEN,
             });
 
             for (let i = 1; i <= 3; i++) {
                 const page = new Gtk.Box({
                     orientation: Gtk.Orientation.VERTICAL,
                     valign: Gtk.Align.CENTER,
-                    halign: Gtk.Align.CENTER,
+                    hexpand: true,
+                    vexpand: true,
                 });
                 page.append(
                     new Gtk.Label({
                         label: `Carousel Page ${i}`,
+                        halign: Gtk.Align.CENTER,
                         css_classes: ['title-1'],
                     })
                 );
@@ -214,32 +207,36 @@ export const ContainersPage = GObject.registerClass(
                 carousel: carousel,
             });
 
-            const carouselBox = new Gtk.Box({
-                orientation: Gtk.Orientation.VERTICAL,
-                spacing: 12,
-            });
+            const carouselBox = bindThemeSpacing(
+                new Gtk.Box({
+                    orientation: Gtk.Orientation.VERTICAL,
+                }),
+                (sp, w) => {
+                    w.spacing = sp.rowPaddingX;
+                }
+            );
             carouselBox.append(carousel);
             carouselBox.append(carouselIndicator);
 
             mainBox.append(
-                this._createFrameSection('Adwaita Carousel', carouselBox)
+                createPreferencesSection('Adwaita Carousel', [carouselBox])
             );
 
             // Clamp
-            const clampDemo = new Adw.Clamp({
-                maximum_size: 400,
-                child: new Gtk.Label({
+            const clampLabel = bindThemeSpacing(
+                new Gtk.Label({
                     label: 'This content is clamped to 400px maximum width',
                     wrap: true,
-                    margin_start: 12,
-                    margin_end: 12,
-                    margin_top: 12,
-                    margin_bottom: 12,
                 }),
+                (sp, w) => applyMargins(w, sp.rowPaddingX)
+            );
+            const clampDemo = new Adw.Clamp({
+                maximum_size: 400,
+                child: clampLabel,
             });
 
             mainBox.append(
-                this._createFrameSection('Adwaita Clamp', clampDemo)
+                createPreferencesSection('Adwaita Clamp', [clampDemo])
             );
 
             // Bin
@@ -252,30 +249,9 @@ export const ContainersPage = GObject.registerClass(
                 height_request: 100,
             });
 
-            mainBox.append(this._createFrameSection('Adwaita Bin', binDemo));
+            mainBox.append(createPreferencesSection('Adwaita Bin', [binDemo]));
 
-            clamp.set_child(mainBox);
-            scrolledWindow.set_child(clamp);
-            toolbarView.set_content(scrolledWindow);
-
-            // Set the toolbar view as the child of this Bin
             this.set_child(toolbarView);
-        }
-
-        _createFrameSection(title, widget) {
-            const group = new Adw.PreferencesGroup({
-                title: title,
-            });
-
-            const frame = new Gtk.Frame({
-                child: widget,
-            });
-
-            const row = new Adw.PreferencesRow();
-            row.set_child(frame);
-            group.add(row);
-
-            return group;
         }
     }
 );

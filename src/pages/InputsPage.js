@@ -3,6 +3,21 @@ import Gtk from 'gi://Gtk?version=4.0';
 import Gdk from 'gi://Gdk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 
+import {
+    createPageScaffold,
+    createPreferencesSection,
+    createWidgetRow,
+} from '../components/PageHelpers.js';
+import {themeController} from '../theme.js';
+
+function rgbaFromHex(hex) {
+    const rgba = new Gdk.RGBA();
+    if (!rgba.parse(hex || '#cacccc')) {
+        rgba.parse('#cacccc');
+    }
+    return rgba;
+}
+
 /**
  * InputsPage - Showcases text inputs and entry widgets
  */
@@ -15,53 +30,31 @@ export const InputsPage = GObject.registerClass(
         }
 
         _buildUI() {
-            // Create toolbar view
-            const toolbarView = new Adw.ToolbarView();
+            const {toolbarView, mainBox} = createPageScaffold();
 
-            // Header bar
-            const headerBar = new Adw.HeaderBar();
-            toolbarView.add_top_bar(headerBar);
-
-            // Main content
-            const scrolledWindow = new Gtk.ScrolledWindow({
-                vexpand: true,
-            });
-
-            const clamp = new Adw.Clamp({
-                maximum_size: 800,
-                margin_top: 24,
-                margin_bottom: 24,
-                margin_start: 12,
-                margin_end: 12,
-            });
-
-            const mainBox = new Gtk.Box({
-                orientation: Gtk.Orientation.VERTICAL,
-                spacing: 24,
+            const searchEntry = new Gtk.SearchEntry({
+                placeholder_text:
+                    themeController.state.strings['common.search'],
             });
 
             // Text Entries
             mainBox.append(
-                this._createSection('Text Entries', [
-                    this._createEntryRow(
+                createPreferencesSection('Text Entries', [
+                    createWidgetRow(
                         'Normal Entry',
                         new Gtk.Entry({
                             placeholder_text: 'Enter text here...',
-                        })
+                        }),
+                        {expand: true}
                     ),
-                    this._createEntryRow(
+                    createWidgetRow(
                         'Password Entry',
                         new Gtk.PasswordEntry({
                             placeholder_text: 'Enter password...',
                             show_peek_icon: true,
                         })
                     ),
-                    this._createEntryRow(
-                        'Search Entry',
-                        new Gtk.SearchEntry({
-                            placeholder_text: 'Search...',
-                        })
-                    ),
+                    createWidgetRow('Search Entry', searchEntry, {expand: true}),
                 ])
             );
 
@@ -75,7 +68,7 @@ export const InputsPage = GObject.registerClass(
             });
 
             mainBox.append(
-                this._createSection('Adwaita Entry Rows', [
+                createPreferencesSection('Adwaita Entry Rows', [
                     entryRow,
                     passwordEntryRow,
                 ])
@@ -93,18 +86,14 @@ export const InputsPage = GObject.registerClass(
             });
 
             mainBox.append(
-                this._createSection('Numeric Inputs', [
-                    this._createEntryRow('Spin Button', spinButton),
+                createPreferencesSection('Numeric Inputs', [
+                    createWidgetRow('Spin Button', spinButton),
                 ])
             );
 
             // Text View
             const textView = new Gtk.TextView({
                 height_request: 150,
-                margin_start: 12,
-                margin_end: 12,
-                margin_top: 12,
-                margin_bottom: 12,
             });
             textView.buffer.text =
                 'This is a multi-line text view.\nYou can type multiple lines here.';
@@ -114,14 +103,9 @@ export const InputsPage = GObject.registerClass(
                 height_request: 150,
             });
 
-            const textFrame = new Gtk.Frame({
-                child: scrolledText,
-            });
-
-            const textRow = new Adw.PreferencesRow();
-            textRow.set_child(textFrame);
-
-            mainBox.append(this._createSection('Multi-line Text', [textRow]));
+            mainBox.append(
+                createPreferencesSection('Multi-line Text', [scrolledText])
+            );
 
             // Editable Label
             const editableLabel = new Gtk.EditableLabel({
@@ -129,8 +113,8 @@ export const InputsPage = GObject.registerClass(
             });
 
             mainBox.append(
-                this._createSection('Editable Label', [
-                    this._createEntryRow('Editable Label', editableLabel),
+                createPreferencesSection('Editable Label', [
+                    createWidgetRow('Editable Label', editableLabel),
                 ])
             );
 
@@ -145,34 +129,36 @@ export const InputsPage = GObject.registerClass(
                     value: 50,
                 }),
                 draw_value: true,
-                hexpand: true,
             });
 
             mainBox.append(
-                this._createSection('Sliders', [
-                    this._createEntryRow('Horizontal Scale', scale),
+                createPreferencesSection('Sliders', [
+                    createWidgetRow('Horizontal Scale', scale, {expand: true}),
                 ])
             );
 
-            // Color Button
-            const colorButton = new Gtk.ColorButton({
-                rgba: new Gdk.RGBA({
-                    red: 0.5,
-                    green: 0.5,
-                    blue: 1.0,
-                    alpha: 1.0,
-                }),
+            // Color Button (bound to live theme accent token)
+            const colorButton = new Gtk.ColorDialogButton({
+                dialog: new Gtk.ColorDialog(),
+                rgba: rgbaFromHex(themeController.state.accentHex),
             });
 
+            const syncThemeTokens = state => {
+                searchEntry.placeholder_text = state.strings['common.search'];
+                colorButton.set_rgba(rgbaFromHex(state.accentHex));
+            };
+            const unsubscribe = themeController.subscribe(syncThemeTokens);
+            this.connect('destroy', () => unsubscribe());
+
             // Font Button
-            const fontButton = new Gtk.FontButton({
-                font: 'Sans 12',
+            const fontButton = new Gtk.FontDialogButton({
+                dialog: new Gtk.FontDialog(),
             });
 
             mainBox.append(
-                this._createSection('Special Inputs', [
-                    this._createEntryRow('Color Button', colorButton),
-                    this._createEntryRow('Font Button', fontButton),
+                createPreferencesSection('Special Inputs', [
+                    createWidgetRow('Color Button', colorButton),
+                    createWidgetRow('Font Button', fontButton),
                 ])
             );
 
@@ -195,9 +181,9 @@ export const InputsPage = GObject.registerClass(
             });
 
             mainBox.append(
-                this._createSection('Dropdowns', [
-                    this._createEntryRow('ComboBoxText', comboBoxText),
-                    this._createEntryRow('DropDown', dropdown),
+                createPreferencesSection('Dropdowns', [
+                    createWidgetRow('ComboBoxText', comboBoxText),
+                    createWidgetRow('DropDown', dropdown),
                 ])
             );
 
@@ -209,50 +195,10 @@ export const InputsPage = GObject.registerClass(
             });
 
             mainBox.append(
-                this._createSection('Adwaita Combo Row', [comboRow])
+                createPreferencesSection('Adwaita Combo Row', [comboRow])
             );
 
-            clamp.set_child(mainBox);
-            scrolledWindow.set_child(clamp);
-            toolbarView.set_content(scrolledWindow);
-
-            // Set the toolbar view as the child of this Bin
             this.set_child(toolbarView);
-        }
-
-        _createSection(title, rows) {
-            const group = new Adw.PreferencesGroup({
-                title: title,
-            });
-
-            rows.forEach(row => {
-                if (row instanceof Adw.PreferencesRow) {
-                    group.add(row);
-                } else {
-                    group.add(row);
-                }
-            });
-
-            return group;
-        }
-
-        _createEntryRow(title, widget) {
-            const row = new Adw.ActionRow({
-                title: title,
-            });
-
-            row.add_suffix(widget);
-            widget.valign = Gtk.Align.CENTER;
-
-            if (
-                widget instanceof Gtk.Entry ||
-                widget instanceof Gtk.SearchEntry ||
-                widget instanceof Gtk.Scale
-            ) {
-                widget.hexpand = true;
-            }
-
-            return row;
         }
     }
 );

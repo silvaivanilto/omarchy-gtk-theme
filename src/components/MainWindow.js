@@ -10,44 +10,62 @@ import {ContainersPage} from '../pages/ContainersPage.js';
 import {DialogsPage} from '../pages/DialogsPage.js';
 import {MiscPage} from '../pages/MiscPage.js';
 
+const PAGE_FACTORIES = {
+    welcome: () => new WelcomePage(),
+    buttons: () => new ButtonsPage(),
+    inputs: () => new InputsPage(),
+    lists: () => new ListsPage(),
+    containers: () => new ContainersPage(),
+    dialogs: () => new DialogsPage(),
+    misc: () => new MiscPage(),
+};
+
 /**
  * Main application window using Adw.ApplicationWindow
- * Features a navigation view with sidebar for component categories
+ * Features a ToastOverlay and a NavigationSplitView for component categories.
  */
 export const MainWindow = GObject.registerClass(
     class MainWindow extends Adw.ApplicationWindow {
         constructor(application) {
             super({
                 application,
-                title: 'GTK4/Adwaita Components Showcase',
+                title: 'Omarchy GTK Theme Showcase',
                 default_width: 1000,
                 default_height: 700,
             });
 
             this._buildUI();
+            this.connect('destroy', () => {
+                for (const page of Object.values(this._pages || {})) {
+                    if (page && page !== this._currentPageWidget) {
+                        page.run_dispose();
+                    }
+                }
+                this._pages = {};
+            });
+        }
+
+        addToast(toast) {
+            this._toastOverlay.add_toast(toast);
         }
 
         _buildUI() {
-            // Create the main breakpoint bin for responsive layout
-            const breakpointBin = new Adw.BreakpointBin();
+            this._toastOverlay = new Adw.ToastOverlay();
 
-            // Create navigation split view
             this._navigationView = new Adw.NavigationSplitView({
                 sidebar_width_fraction: 0.25,
                 min_sidebar_width: 200,
                 max_sidebar_width: 300,
             });
 
-            // Create sidebar with list of component categories
             const sidebarPage = this._createSidebar();
             this._navigationView.set_sidebar(sidebarPage);
 
-            // Create initial content page
             const contentPage = this._createContentPage();
             this._navigationView.set_content(contentPage);
 
-            breakpointBin.set_child(this._navigationView);
-            this.set_content(breakpointBin);
+            this._toastOverlay.set_child(this._navigationView);
+            this.set_content(this._toastOverlay);
         }
 
         _createSidebar() {
@@ -57,42 +75,54 @@ export const MainWindow = GObject.registerClass(
             });
 
             const toolbarView = new Adw.ToolbarView();
-
-            // Header bar for sidebar
             const headerBar = new Adw.HeaderBar();
             toolbarView.add_top_bar(headerBar);
 
-            // Create list box with component categories
             const listBox = new Gtk.ListBox({
                 selection_mode: Gtk.SelectionMode.SINGLE,
                 css_classes: ['navigation-sidebar'],
             });
 
             const categories = [
-                {title: 'Welcome', icon: 'go-home-symbolic', page: 'welcome'},
                 {
-                    title: 'Buttons',
+                    rowTitle: 'Welcome',
+                    pageTitle: 'Welcome',
+                    icon: 'go-home-symbolic',
+                    page: 'welcome',
+                },
+                {
+                    rowTitle: 'Buttons',
+                    pageTitle: 'Buttons',
                     icon: 'input-touchpad-symbolic',
                     page: 'buttons',
                 },
-                {title: 'Text Inputs', icon: 'edit-symbolic', page: 'inputs'},
                 {
-                    title: 'Lists &amp; Trees',
+                    rowTitle: 'Text Inputs',
+                    pageTitle: 'Text Inputs',
+                    icon: 'document-edit-symbolic',
+                    page: 'inputs',
+                },
+                {
+                    rowTitle: 'Lists &amp; Trees',
+                    pageTitle: 'Lists & Trees',
                     icon: 'view-list-symbolic',
                     page: 'lists',
                 },
                 {
-                    title: 'Containers',
+                    rowTitle: 'Containers',
+                    pageTitle: 'Containers',
                     icon: 'view-grid-symbolic',
                     page: 'containers',
                 },
                 {
-                    title: 'Dialogs &amp; Popovers',
+                    rowTitle: 'Dialogs &amp; Popovers',
+                    pageTitle: 'Dialogs & Popovers',
                     icon: 'dialog-information-symbolic',
                     page: 'dialogs',
                 },
                 {
-                    title: 'Misc Widgets',
+                    rowTitle: 'Misc Widgets',
+                    pageTitle: 'Misc Widgets',
                     icon: 'applications-utilities-symbolic',
                     page: 'misc',
                 },
@@ -100,7 +130,7 @@ export const MainWindow = GObject.registerClass(
 
             categories.forEach(category => {
                 const row = new Adw.ActionRow({
-                    title: category.title,
+                    title: category.rowTitle,
                     activatable: true,
                 });
 
@@ -113,10 +143,11 @@ export const MainWindow = GObject.registerClass(
                 listBox.append(row);
             });
 
-            // Handle row activation
-            listBox.connect('row-activated', (listBox, row) => {
-                const index = row.get_index();
-                this._showPage(categories[index].page);
+            listBox.connect('row-activated', (_listBox, row) => {
+                const category = categories[row.get_index()];
+                if (category) {
+                    this._showPage(category.page, category.pageTitle);
+                }
             });
 
             const scrolledWindow = new Gtk.ScrolledWindow({
@@ -127,7 +158,6 @@ export const MainWindow = GObject.registerClass(
             toolbarView.set_content(scrolledWindow);
             sidebarPage.set_child(toolbarView);
 
-            // Select first item by default
             listBox.select_row(listBox.get_row_at_index(0));
 
             return sidebarPage;
@@ -139,51 +169,26 @@ export const MainWindow = GObject.registerClass(
                 tag: 'content',
             });
 
-            // Start with welcome page
-            this._currentPageWidget = new WelcomePage();
+            this._pages = {
+                welcome: new WelcomePage(),
+            };
+            this._currentPageWidget = this._pages.welcome;
             this._contentPage.set_child(this._currentPageWidget);
 
             return this._contentPage;
         }
 
-        _showPage(pageId) {
-            let newPage;
+        _showPage(pageId, pageTitle) {
+            const factory = PAGE_FACTORIES[pageId];
+            if (!factory) return;
 
-            switch (pageId) {
-                case 'welcome':
-                    newPage = new WelcomePage();
-                    this._contentPage.set_title('Welcome');
-                    break;
-                case 'buttons':
-                    newPage = new ButtonsPage();
-                    this._contentPage.set_title('Buttons');
-                    break;
-                case 'inputs':
-                    newPage = new InputsPage();
-                    this._contentPage.set_title('Text Inputs');
-                    break;
-                case 'lists':
-                    newPage = new ListsPage();
-                    this._contentPage.set_title('Lists &amp; Trees');
-                    break;
-                case 'containers':
-                    newPage = new ContainersPage();
-                    this._contentPage.set_title('Containers');
-                    break;
-                case 'dialogs':
-                    newPage = new DialogsPage();
-                    this._contentPage.set_title('Dialogs &amp; Popovers');
-                    break;
-                case 'misc':
-                    newPage = new MiscPage();
-                    this._contentPage.set_title('Misc Widgets');
-                    break;
-                default:
-                    return;
+            if (!this._pages[pageId]) {
+                this._pages[pageId] = factory();
             }
-
-            this._contentPage.set_child(newPage);
-            this._currentPageWidget = newPage;
+            const nextPage = this._pages[pageId];
+            this._contentPage.set_title(pageTitle);
+            this._contentPage.set_child(nextPage);
+            this._currentPageWidget = nextPage;
         }
     }
 );

@@ -3,6 +3,14 @@ import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import GLib from 'gi://GLib';
 
+import {
+    applyMargins,
+    bindThemeSpacing,
+    createPageScaffold,
+    createPreferencesSection,
+    createWidgetRow,
+} from '../components/PageHelpers.js';
+
 /**
  * MiscPage - Showcases miscellaneous widgets
  */
@@ -15,30 +23,7 @@ export const MiscPage = GObject.registerClass(
         }
 
         _buildUI() {
-            // Create toolbar view
-            const toolbarView = new Adw.ToolbarView();
-
-            // Header bar
-            const headerBar = new Adw.HeaderBar();
-            toolbarView.add_top_bar(headerBar);
-
-            // Main content
-            const scrolledWindow = new Gtk.ScrolledWindow({
-                vexpand: true,
-            });
-
-            const clamp = new Adw.Clamp({
-                maximum_size: 800,
-                margin_top: 24,
-                margin_bottom: 24,
-                margin_start: 12,
-                margin_end: 12,
-            });
-
-            const mainBox = new Gtk.Box({
-                orientation: Gtk.Orientation.VERTICAL,
-                spacing: 24,
-            });
+            const {toolbarView, mainBox} = createPageScaffold();
 
             // Progress Bar
             const progressBar = new Gtk.ProgressBar({
@@ -50,16 +35,31 @@ export const MiscPage = GObject.registerClass(
             const indeterminateProgress = new Gtk.ProgressBar({
                 hexpand: true,
             });
-            // Pulse the indeterminate progress bar
-            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 100, () => {
-                indeterminateProgress.pulse();
-                return true;
-            });
+            this._pulseSourceId = 0;
+            const startPulse = () => {
+                if (this._pulseSourceId) return;
+                this._pulseSourceId = GLib.timeout_add(
+                    GLib.PRIORITY_DEFAULT,
+                    100,
+                    () => {
+                        indeterminateProgress.pulse();
+                        return GLib.SOURCE_CONTINUE;
+                    }
+                );
+            };
+            const stopPulse = () => {
+                if (!this._pulseSourceId) return;
+                GLib.source_remove(this._pulseSourceId);
+                this._pulseSourceId = 0;
+            };
+            this.connect('map', startPulse);
+            this.connect('unmap', stopPulse);
+            this.connect('destroy', stopPulse);
 
             mainBox.append(
-                this._createSection('Progress Bars', [
-                    this._createWidgetRow('Progress Bar (60%)', progressBar),
-                    this._createWidgetRow(
+                createPreferencesSection('Progress Bars', [
+                    createWidgetRow('Progress Bar (60%)', progressBar),
+                    createWidgetRow(
                         'Indeterminate Progress',
                         indeterminateProgress
                     ),
@@ -75,30 +75,33 @@ export const MiscPage = GObject.registerClass(
             });
 
             mainBox.append(
-                this._createSection('Level Bar', [
-                    this._createWidgetRow('Level Bar', levelBar),
+                createPreferencesSection('Level Bar', [
+                    createWidgetRow('Level Bar', levelBar),
                 ])
             );
 
             // Spinner
-            const spinner = new Gtk.Spinner({
-                spinning: true,
-            });
+            const spinner = Adw.Spinner
+                ? new Adw.Spinner()
+                : new Gtk.Spinner({
+                      spinning: true,
+                  });
 
             mainBox.append(
-                this._createSection('Spinner', [
-                    this._createWidgetRow('Active Spinner', spinner),
+                createPreferencesSection('Spinner', [
+                    createWidgetRow('Active Spinner', spinner),
                 ])
             );
 
             // Separator
             const hSeparator = new Gtk.Separator({
                 orientation: Gtk.Orientation.HORIZONTAL,
+                width_request: 180,
             });
 
             mainBox.append(
-                this._createSection('Separators', [
-                    this._createWidgetRow('Horizontal Separator', hSeparator),
+                createPreferencesSection('Separators', [
+                    createWidgetRow('Horizontal Separator', hSeparator),
                 ])
             );
 
@@ -109,8 +112,8 @@ export const MiscPage = GObject.registerClass(
             });
 
             mainBox.append(
-                this._createSection('Images', [
-                    this._createWidgetRow('Icon Image', image),
+                createPreferencesSection('Images', [
+                    createWidgetRow('Icon Image', image),
                 ])
             );
 
@@ -124,7 +127,7 @@ export const MiscPage = GObject.registerClass(
                 Gtk.IconTheme.get_for_display(
                     picture.get_display()
                 ).lookup_icon(
-                    'image-missing',
+                    'image-x-generic-symbolic',
                     null,
                     64,
                     1,
@@ -134,24 +137,20 @@ export const MiscPage = GObject.registerClass(
             );
 
             mainBox.append(
-                this._createSection('Picture', [
-                    this._createWidgetRow('Picture Widget', picture),
+                createPreferencesSection('Picture', [
+                    createWidgetRow('Picture Widget', picture),
                 ])
             );
 
             // Calendar
-            const calendar = new Gtk.Calendar();
-
-            const calendarFrame = new Gtk.Frame({
-                child: calendar,
+            const calendar = new Gtk.Calendar({
+                halign: Gtk.Align.CENTER,
             });
 
             const calendarGroup = new Adw.PreferencesGroup({
                 title: 'Calendar',
             });
-            const calendarRow = new Adw.PreferencesRow();
-            calendarRow.set_child(calendarFrame);
-            calendarGroup.add(calendarRow);
+            calendarGroup.add(calendar);
 
             mainBox.append(calendarGroup);
 
@@ -161,17 +160,12 @@ export const MiscPage = GObject.registerClass(
                 title: 'Status Page',
                 description:
                     'This is an Adwaita status page for empty states or errors',
-                height_request: 200,
+                height_request: 280,
             });
 
-            const statusGroup = new Adw.PreferencesGroup({
-                title: 'Status Page',
-            });
-            const statusRow = new Adw.PreferencesRow();
-            statusRow.set_child(statusPage);
-            statusGroup.add(statusRow);
-
-            mainBox.append(statusGroup);
+            mainBox.append(
+                createPreferencesSection('Status Page', [statusPage])
+            );
 
             // Avatar
             const avatar = new Adw.Avatar({
@@ -181,30 +175,33 @@ export const MiscPage = GObject.registerClass(
             });
 
             mainBox.append(
-                this._createSection('Avatar', [
-                    this._createWidgetRow('Adwaita Avatar', avatar),
+                createPreferencesSection('Avatar', [
+                    createWidgetRow('Adwaita Avatar', avatar),
                 ])
             );
 
             // View Switcher with ViewStack
             const viewStack = new Adw.ViewStack();
 
-            const page1 = viewStack.add_titled(
+            viewStack.add_titled_with_icon(
                 new Gtk.Label({label: 'View 1 Content'}),
                 'view1',
-                'View 1'
+                'View 1',
+                'go-home-symbolic'
             );
 
-            const page2 = viewStack.add_titled(
+            viewStack.add_titled_with_icon(
                 new Gtk.Label({label: 'View 2 Content'}),
                 'view2',
-                'View 2'
+                'View 2',
+                'view-grid-symbolic'
             );
 
-            const page3 = viewStack.add_titled(
+            viewStack.add_titled_with_icon(
                 new Gtk.Label({label: 'View 3 Content'}),
                 'view3',
-                'View 3'
+                'View 3',
+                'preferences-system-symbolic'
             );
 
             const viewSwitcher = new Adw.ViewSwitcher({
@@ -213,30 +210,20 @@ export const MiscPage = GObject.registerClass(
                 halign: Gtk.Align.CENTER,
             });
 
-            const viewBox = new Gtk.Box({
-                orientation: Gtk.Orientation.VERTICAL,
-                spacing: 12,
-                margin_start: 12,
-                margin_end: 12,
-                margin_top: 12,
-                margin_bottom: 12,
-            });
+            const viewBox = bindThemeSpacing(
+                new Gtk.Box({
+                    orientation: Gtk.Orientation.VERTICAL,
+                }),
+                (sp, w) => {
+                    applyMargins(w, sp.rowPaddingX);
+                    w.spacing = sp.rowPaddingX;
+                }
+            );
             viewBox.append(viewSwitcher);
             viewBox.append(new Gtk.Separator());
             viewBox.append(viewStack);
 
-            const viewFrame = new Gtk.Frame({
-                child: viewBox,
-            });
-
-            const viewGroup = new Adw.PreferencesGroup({
-                title: 'View Switcher',
-            });
-            const viewRow = new Adw.PreferencesRow();
-            viewRow.set_child(viewFrame);
-            viewGroup.add(viewRow);
-
-            mainBox.append(viewGroup);
+            mainBox.append(createPreferencesSection('View Switcher', [viewBox]));
 
             // Button Content
             const buttonContent = new Adw.ButtonContent({
@@ -249,11 +236,8 @@ export const MiscPage = GObject.registerClass(
             });
 
             mainBox.append(
-                this._createSection('Button Content', [
-                    this._createWidgetRow(
-                        'Icon + Text Button',
-                        buttonWithContent
-                    ),
+                createPreferencesSection('Button Content', [
+                    createWidgetRow('Icon + Text Button', buttonWithContent),
                 ])
             );
 
@@ -264,38 +248,12 @@ export const MiscPage = GObject.registerClass(
             });
 
             mainBox.append(
-                this._createSection('Window Title', [
-                    this._createWidgetRow('Adwaita WindowTitle', windowTitle),
+                createPreferencesSection('Window Title', [
+                    createWidgetRow('Adwaita WindowTitle', windowTitle),
                 ])
             );
 
-            clamp.set_child(mainBox);
-            scrolledWindow.set_child(clamp);
-            toolbarView.set_content(scrolledWindow);
-
-            // Set the toolbar view as the child of this Bin
             this.set_child(toolbarView);
-        }
-
-        _createSection(title, rows) {
-            const group = new Adw.PreferencesGroup({
-                title: title,
-            });
-
-            rows.forEach(row => group.add(row));
-
-            return group;
-        }
-
-        _createWidgetRow(title, widget) {
-            const row = new Adw.ActionRow({
-                title: title,
-            });
-
-            row.add_suffix(widget);
-            widget.valign = Gtk.Align.CENTER;
-
-            return row;
         }
     }
 );
