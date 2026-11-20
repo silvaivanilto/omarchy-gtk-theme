@@ -801,6 +801,7 @@ def generate_gtk4_css(state: dict) -> str:
         f"  --om-fg-darker-12: {rgba_css(darker_color(fg, 1.2))};",
         f"  --om-urgent-fill: {rgba_css(with_alpha(urgent, 0.22))};",
         f"  --om-urgent-border: {rgba_css(with_alpha(urgent, 0.56))};",
+        f"  --om-accent-fill: {rgba_css(with_alpha(parse_hex_rgba(pal['accent']), 0.18))};",
         f"  --om-fg-rule: {rgba_css(with_alpha(fg, 0.10))};",
         f"  --om-fg-38: {rgba_css(with_alpha(fg, 0.38))};",
         "  --window-bg-color: var(--om-bg);",
@@ -865,9 +866,9 @@ def generate_gtk4_css(state: dict) -> str:
     b_none = border_decl_gtk4({"color": "#00000000", "widths": [0, 0, 0, 0], "gradient": None}, "om-normal-border", reserve)
     b_selected = border_decl_gtk4(ctrl["normal"]["border"], "om-normal-border", reserve) if border_is_none(ctrl["selected"]["border"]) else border_decl_gtk4(ctrl["selected"]["border"], "om-selected-border", reserve)
     nb = int(round(ctrl["normal"]["border"]["widths"][0]))
-    b_popup_thin = border_decl_gtk4(border_with_width(surf["popups"]["border"], max(1, nb)), "om-normal-border", None, allow_gradient=(R == 0))
-    tip_b = border_with_width(surf["tooltip"]["border"], max(1, int(round(border_max(ctrl["normal"]["border"])))))
-    b_tip = border_decl_gtk4(tip_b, "om-normal-border", None, allow_gradient=(R == 0))
+    b_popup_thin = border_decl_gtk4(border_with_width(ctrl["normal"]["border"], max(1, nb)), "om-normal-border", None, allow_gradient=False)
+    tip_b = border_with_width(ctrl["normal"]["border"], max(1, int(round(border_max(ctrl["normal"]["border"])))))
+    b_tip = border_decl_gtk4(tip_b, "om-normal-border", None, allow_gradient=False)
     b_plain = border_decl_gtk4(ctrl["normal"]["border"], "om-normal-border", None)
     b_dialog = border_decl_gtk4(ctrl["normal"]["border"], "om-normal-border", None)
 
@@ -924,8 +925,10 @@ undershoot.top, undershoot.bottom, undershoot.left, undershoot.right {{ backgrou
 .card:hover.activatable {{ background: var(--om-hover-fill); }}
 
 /* Floating surfaces: popups, menus, tooltips, dialogs, toasts, banners */
+popover, popover.background {{ background: transparent; border: none; }}
 popover > contents, popover.background > contents {{ background: var(--om-popup-bg); color: var(--om-popup-fg); border-radius: {R}px; padding: {s["hairline"]}px; {b_popup_thin} }}
-popover.menu > contents {{ padding: {s["hairline"]}px; }}
+popover.menu > contents {{ background: var(--om-menu-bg); color: var(--om-menu-fg); padding: {s["hairline"]}px; }}
+popover.menu box.vertical {{ padding: 0; margin: 0; }}
 popover > arrow, popover.background > arrow, popover.menu > arrow {{ background: transparent; border: none; border-image: none; min-height: 0; min-width: 0; margin: 0; padding: 0; }}
 tooltip, tooltip.background {{ background: var(--om-tooltip-bg); color: var(--om-tooltip-fg); border-radius: {R}px; padding: {s["controlPaddingY"]}px {s["controlPaddingX"]}px; font-size: {f["bodySmall"]}px; {b_tip} }}
 tooltip > box {{ padding: 0; }}
@@ -958,7 +961,8 @@ button.image-button {{ min-width: {btn_min_h}px; padding-left: {s["controlPaddin
 windowcontrols > button, windowcontrols > button.image-button {{ min-width: {s["controlHeight"] - 2 * int(reserve[0])}px; min-height: {s["controlHeight"] - 2 * int(reserve[0])}px; padding: 0; margin: 0 {s["xxs"]}px; border-radius: {r}px; }}
 windowcontrols > button > image {{ background: none; padding: 0; border-radius: 0; }}
 .linked > button, .linked > button:first-child, .linked > button:last-child, .linked > entry, .linked > entry:first-child, .linked > entry:last-child, .linked > spinbutton, .linked > spinbutton:first-child, .linked > spinbutton:last-child, .linked > menubutton > button, .linked > dropdown > button {{ border-radius: {R}px; }}
-.linked:not(.vertical) > button:not(:first-child):not(.combo), .linked:not(.vertical) > menubutton:not(:first-child) > button {{ margin-left: {s["md"]}px; }}
+.linked:not(.vertical) > button:not(:first-child):not(.combo), .linked:not(.vertical) > menubutton:not(:first-child) > button, .linked:not(.vertical) > entry:not(:first-child), .linked:not(.vertical) > spinbutton:not(:first-child), .linked:not(.vertical) > dropdown:not(:first-child), .linked:not(.vertical) > combobox:not(:first-child) {{ margin-left: {s["md"]}px; }}
+.linked.vertical > button:not(:first-child), .linked.vertical > menubutton:not(:first-child) > button, .linked.vertical > entry:not(:first-child), .linked.vertical > spinbutton:not(:first-child), .linked.vertical > dropdown:not(:first-child), .linked.vertical > combobox:not(:first-child) {{ margin-top: {s["md"]}px; }}
 splitbutton, toggle-group, toggle-group > toggle, toggle-group.round, toggle-group.round toggle {{ border-radius: {R}px; }}
 toggle-group.flat {{ background: transparent; box-shadow: none; }}
 splitbutton > button, splitbutton > button:hover, splitbutton > button:focus-visible, splitbutton > button:checked, splitbutton > button:active, splitbutton > button:disabled {{ border-right-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }}
@@ -969,6 +973,8 @@ menubutton > button > box > arrow, dropdown arrow, combobox arrow, expander-widg
 
 /* Inputs: bordered at rest */
 entry, spinbutton, passwordentry, searchentry, .entry {{ min-height: {entry_h}px; padding: 0 {s["controlPaddingX"]}px; border-radius: {R}px; background: var(--om-normal-fill); color: var(--om-fg); caret-color: var(--om-fg); {b_normal} }}
+headerbar entry {{ padding: 0 {s["md"]}px; }}
+headerbar entry + label, headerbar label + entry {{ margin-left: {s["md"]}px; }}
 entry:hover, spinbutton:hover, searchentry:hover, passwordentry:hover, .entry:hover {{ background: var(--om-hover-fill); {b_hover} }}
 entry:focus-within, spinbutton:focus-within, searchentry:focus-within, passwordentry:focus-within, .entry:focus-within {{ background: var(--om-focus-fill); {b_focus} }}
 entry:disabled, spinbutton:disabled {{ color: var(--om-faint); }}
@@ -983,7 +989,9 @@ entry button:hover, passwordentry button:hover, searchentry button:hover, row.en
 entry button:active, passwordentry button:active, searchentry button:active, row.entry button:active {{ background: var(--om-pressed); }}
 spinbutton {{ padding: 0; }}
 spinbutton > text {{ padding: 0 {s["controlPaddingX"]}px; border: none; background: transparent; }}
+spinbutton.vertical > text {{ padding: {s["controlPaddingY"]}px {s["xs"]}px; min-height: {entry_h}px; }}
 spinbutton > button, spinbutton > button.image-button, spinbutton > button:hover, spinbutton > button:focus-visible, spinbutton > button:active, spinbutton > button:checked, spinbutton > button:disabled, spinbutton > button.image-button:hover, spinbutton > button.image-button:focus-visible, spinbutton > button.image-button:active, spinbutton > button.image-button:checked, spinbutton > button.image-button:disabled {{ border: none; border-image: none; background: transparent; min-width: {s["controlHeight"] - 2 * nb - 2}px; min-height: 0; padding: 0; border-radius: {r}px; margin: {nb}px; }}
+spinbutton.vertical > button, spinbutton.vertical > button.image-button {{ min-width: {s["controlHeight"] - 2 * nb - 2}px; min-height: {s["controlHeight"] - 2 * nb - 2}px; }}
 spinbutton > button:hover, spinbutton > button.image-button:hover {{ background: var(--om-hover-fill); }}
 spinbutton > button:active, spinbutton > button.image-button:active {{ background: var(--om-pressed); }}
 combobox, combobox > box.linked {{ border: none; background: transparent; }}
@@ -1069,15 +1077,15 @@ columnview > header > button {{ background: transparent; border: none; border-im
 columnview > header > button:hover {{ background: var(--om-hover-fill); color: var(--om-fg); }}
 
 popover.menu modelbutton, popover.menu menuitem, popover modelbutton {{ min-height: {s["popupRowHeight"]}px; padding: 0 {s["controlPaddingX"]}px; border-radius: {R}px; color: var(--om-popup-fg); background: transparent; }}
-popover.menu modelbutton:hover, popover.menu modelbutton:selected, popover.menu modelbutton:focus-visible, popover modelbutton:hover, popover.menu menuitem:hover {{ background: var(--om-hover-fill); color: var(--om-hover-text); }}
+popover.menu modelbutton:hover, popover.menu modelbutton:selected, popover.menu modelbutton:focus-visible, popover modelbutton:hover, popover.menu menuitem:hover {{ background: var(--om-accent-fill); color: var(--om-hover-text); }}
 popover.menu modelbutton:active {{ background: var(--om-pressed); }}
 popover.menu check, popover.menu radio {{ background: transparent; border: none; border-image: none; color: var(--om-accent); }}
 popover.menu separator {{ margin: {s["xxs"]}px 0; }}
 popover.menu accelerator, modelbutton accelerator {{ color: var(--om-dim); }}
 dropdown > popover listview > row, combobox popover row {{ min-height: {s["popupRowHeight"]}px; padding: 0 {s["controlPaddingX"]}px; border-radius: {R}px; }}
 dropdown > popover listview > row:selected {{ background: transparent; color: var(--om-popup-fg); }}
-dropdown > popover listview > row:hover, dropdown > popover listview > row:focus-visible {{ background: var(--om-hover-fill); }}
-dropdown > button, combobox > button, combobox > box > button.combo {{ min-height: {max(0, entry_h - 2 * int(reserve[0]))}px; padding: 0 {s["controlGap"]}px 0 {s["controlPaddingX"]}px; }}
+dropdown > popover listview > row:hover, dropdown > popover listview > row:focus-visible {{ background: var(--om-accent-fill); }}
+dropdown > button, combobox > button, combobox > box > button.combo {{ min-height: {entry_h}px; padding: 0 {s["controlGap"]}px 0 {s["controlPaddingX"]}px; }}
 dropdown:disabled arrow, combobox:disabled arrow {{ color: var(--om-faint); }}
 dropdown > popover check, dropdown > popover row image {{ color: var(--om-accent); }}
 
@@ -1159,13 +1167,14 @@ def generate_libreoffice_css(state: dict) -> str:
     b_none = _border_decl_gtk3({"color": "#00000000", "widths": [0, 0, 0, 0], "gradient": None}, reserve, allow_gradient=False)
     b_normal = _border_decl_gtk3(ctrl["normal"]["border"], reserve, allow_gradient=allow)
     b_hover = _border_decl_gtk3(ctrl["hover"]["border"], reserve, allow_gradient=allow)
-    b_popup_thin = _border_decl_gtk3(ctrl["normal"]["border"], None, allow_gradient=allow)
+    b_popup_thin = _border_decl_gtk3(ctrl["normal"]["border"], None, allow_gradient=False)
     nb_col = rgba_css(parse_hex_rgba(ctrl["normal"]["border"]["color"]))
     hb_col = rgba_css(parse_hex_rgba(ctrl["hover"]["border"]["color"]))
     fb_col = rgba_css(parse_hex_rgba(ctrl["focus"]["border"]["color"]))
     c = lambda v: rgba_css(parse_hex_rgba(v))
     fg_c = parse_hex_rgba(pal["foreground"])
     fg, bg = rgba_css(fg_c), c(pal["background"])
+    accent_fill = rgba_css(with_alpha(parse_hex_rgba(pal["accent"]), 0.18))
     faint, track = c(roles["textFaint"]), c(roles["track"])
     chevron = rgba_css(darker_color(fg_c, 1.2))
     normal_fill = c(ctrl["normal"]["fill"])
@@ -1222,6 +1231,8 @@ box#combobox > entry:focus + button.combo, box#combobox > entry:focus + button.c
 box#combobox > entry:focus + button.combo:checked, box#combobox > entry:focus + button.combo:checked:hover, box#combobox > entry:focus + button.combo:checked:active {{ background-color: {selected_fill}; border-color: {fb_col}; }}
 window#gtk-combobox-popup-window {{ background-color: {popup_bg}; color: {popup_fg}; {b_popup_thin} border-radius: {R}px; padding: {s["hairline"]}px; }}
 window#gtk-combobox-popup-window scrolledwindow, window#gtk-combobox-popup-window treeview.view {{ background-color: {popup_bg}; color: {popup_fg}; border: none; }}
+window#gtk-combobox-popup-window treeview.view:hover, window#gtk-combobox-popup-window treeview.view:focus,
+window#gtk-combobox-popup-window treeview.view:selected, window#gtk-combobox-popup-window treeview.view:selected:focus {{ background-color: {accent_fill}; color: {popup_fg}; }}
 """
 
 
@@ -1316,12 +1327,15 @@ def generate_gtk3_css(state: dict) -> str:
 
     popup_bg = rgba_css(parse_hex_rgba(surf["popups"]["background"]))
     popup_fg = rgba_css(parse_hex_rgba(surf["popups"]["text"]))
+    menu_bg = rgba_css(parse_hex_rgba(surf["menu"]["background"]))
+    menu_fg = rgba_css(parse_hex_rgba(surf["menu"]["text"]))
     tip_bg = rgba_css(parse_hex_rgba(surf["tooltip"]["background"]))
     tip_fg = rgba_css(parse_hex_rgba(surf["tooltip"]["text"]))
 
     knob_off = rgba_css(darker_color(fg_c, 1.25))
     chevron = rgba_css(darker_color(fg_c, 1.2))
     urgent_fill = rgba_css(with_alpha(ur_c, 0.22))
+    accent_fill = rgba_css(with_alpha(ac_c, 0.18))
     urgent_border = rgba_css(with_alpha(ur_c, 0.56))
     chrome_bg = "transparent" if bg_c[3] < 0.999 else bg
 
@@ -1333,8 +1347,8 @@ def generate_gtk3_css(state: dict) -> str:
     b_selected = _border_decl_gtk3(ctrl["normal"]["border"], reserve, allow_gradient=(R == 0)) if border_is_none(ctrl["selected"]["border"]) else _border_decl_gtk3(ctrl["selected"]["border"], reserve, allow_gradient=(R == 0))
     nb = int(round(ctrl["normal"]["border"]["widths"][0]))
     b_plain = _border_decl_gtk3(ctrl["normal"]["border"], None, allow_gradient=(R == 0))
-    b_popup_thin = b_plain
-    b_tip = b_plain
+    b_popup_thin = _border_decl_gtk3(border_with_width(ctrl["normal"]["border"], max(1, nb)), None, allow_gradient=False)
+    b_tip = b_popup_thin
     b_dialog = b_plain
 
     m = _control_metrics(tk)
@@ -1413,9 +1427,8 @@ selection, textview text selection, entry selection, label selection {{ backgrou
 
 /* Layer 1: In-window chrome — omarchy-ui */
 separator {{ background-color: {track}; min-width: 1px; min-height: 1px; border: none; }}
-paned > separator {{ background-image: none; background-color: {track}; min-width: 1px; min-height: 1px; }}
-paned.horizontal > separator.wide {{ background-color: transparent; background-image: linear-gradient(to bottom, {track}, {track}); background-size: 1px 100%; background-position: center; background-repeat: no-repeat; min-width: 5px; min-height: 1px; }}
-paned.vertical > separator.wide {{ background-color: transparent; background-image: linear-gradient(to right, {track}, {track}); background-size: 100% 1px; background-position: center; background-repeat: no-repeat; min-width: 1px; min-height: 5px; }}
+paned.horizontal > separator, paned.horizontal > separator.wide {{ background-color: transparent; background-image: linear-gradient(to bottom, {track}, {track}); background-size: 1px 100%; background-position: center; background-repeat: no-repeat; min-width: 5px; min-height: 1px; }}
+paned.vertical > separator, paned.vertical > separator.wide {{ background-color: transparent; background-image: linear-gradient(to right, {track}, {track}); background-size: 100% 1px; background-position: center; background-repeat: no-repeat; min-width: 1px; min-height: 5px; }}
 headerbar, .titlebar {{ background-image: none; background-color: {chrome_bg}; background-clip: border-box; color: {fg}; border: none; border-bottom: 1px solid {track}; min-height: {max(48, s["controlHeight"] + 2 * s["sm"])}px; padding: {s["xxs"]}px {s["sm"]}px; border-radius: {R}px {R}px 0 0; }}
 headerbar.flat, headerbar:backdrop {{ background-color: {chrome_bg}; }}
 headerbar .title {{ font-weight: bold; font-size: {f["body"]}px; }}
@@ -1447,11 +1460,17 @@ messagedialog.csd .dialog-action-area button:first-child, messagedialog.csd .dia
 /* Floating surfaces: popups, menus, tooltips, infobars */
 popover, popover.background {{ background-image: none; background-color: transparent; border: none; border-image: none; box-shadow: none; padding: 0; }}
 popover > *, popover.background > * {{ background-color: {popup_bg}; color: {popup_fg}; {b_popup_thin} border-radius: {R}px; padding: {s["hairline"]}px; }}
+popover.menu > * {{ background-color: {menu_bg}; color: {menu_fg}; }}
+popover.menu stack, popover.menu box {{ padding: 0; margin: 0; }}
+popover.menu > stack > box {{ margin: -10px; }}
 popover > arrow, popover.background > arrow, popover.menu > arrow {{ background: transparent; border: none; border-image: none; min-height: 0; min-width: 0; margin: 0; padding: 0; }}
-menu, .menu, .context-menu {{ background-image: none; background-color: {popup_bg}; color: {popup_fg}; {b_popup_thin} border-radius: {R}px; padding: {s["hairline"]}px; }}
-menu menuitem, .menu menuitem {{ min-height: {s["popupRowHeight"]}px; padding: 0 {s["controlPaddingX"]}px; border-radius: {R}px; background: transparent; color: {popup_fg}; }}
+menu, .menu, .context-menu {{ background-image: none; background-color: {menu_bg}; color: {menu_fg}; {b_popup_thin} border-radius: {R}px; padding: {s["hairline"]}px; }}
+menu > arrow, .menu > arrow, .context-menu > arrow {{ background-image: none; background-color: {menu_bg}; color: {dim}; border: none; min-height: 16px; min-width: 16px; padding: {s["xxs"]}px; }}
+menu > arrow:hover, .menu > arrow:hover, .context-menu > arrow:hover {{ background-color: {hover_fill}; color: {fg}; }}
+menu > arrow:disabled, .menu > arrow:disabled, .context-menu > arrow:disabled {{ background-color: transparent; color: transparent; border: none; }}
+menu menuitem, .menu menuitem {{ min-height: {s["popupRowHeight"]}px; padding: 0 {s["controlPaddingX"]}px; border-radius: {R}px; background: transparent; color: {menu_fg}; }}
 popover modelbutton {{ min-height: {s["popupRowHeight"]}px; padding: 0 {s["controlPaddingX"]}px; border-radius: {R}px; background: transparent; color: {popup_fg}; }}
-menu menuitem:hover, menu menuitem:selected, menu menuitem:focus, .menu menuitem:hover, .menu menuitem:selected, .menu menuitem:focus, popover modelbutton:hover, popover modelbutton:focus {{ background-color: {hover_fill}; color: {hover_text}; }}
+menu menuitem:hover, menu menuitem:selected, menu menuitem:focus, .menu menuitem:hover, .menu menuitem:selected, .menu menuitem:focus, popover modelbutton:hover, popover modelbutton:focus {{ background-color: {accent_fill}; color: {hover_text}; }}
 menu menuitem:active, popover modelbutton:active {{ background-color: {pressed}; }}
 menu menuitem:disabled, menu menuitem:disabled label {{ color: {faint}; }}
 menu menuitem accelerator, popover modelbutton accelerator {{ color: {dim}; }}
@@ -1492,11 +1511,13 @@ button.circular, button.pill, menubutton.circular > button, menubutton.pill > bu
 button.image-button {{ min-width: {btn_min_h}px; padding-left: {s["controlPaddingY"]}px; padding-right: {s["controlPaddingY"]}px; }}
 .linked > button, .linked > button:first-child, .linked > button:last-child, .linked > entry, .linked > entry:first-child, .linked > entry:last-child, .linked > spinbutton, .linked > spinbutton:first-child, .linked > spinbutton:last-child, .linked > combobox > box > button.combo, .linked > combobox:first-child > box > button.combo, .linked > combobox:last-child > box > button.combo {{ border-radius: {R}px; }}
 colorswatch, colorswatch overlay {{ border-radius: {r}px; }}
-.linked:not(.vertical) > button:not(:first-child):not(.combo), .linked:not(.vertical) > entry:not(:first-child), .linked:not(.vertical) > combobox:not(:first-child) {{ margin-left: {s["md"]}px; }}
-.linked.vertical > button:not(:first-child), .linked.vertical > entry:not(:first-child), .linked.vertical > combobox:not(:first-child) {{ margin-top: {s["md"]}px; }}
+.linked:not(.vertical) > button:not(:first-child):not(.combo), .linked:not(.vertical) > entry:not(:first-child), .linked:not(.vertical) > spinbutton:not(:first-child), .linked:not(.vertical) > combobox:not(:first-child) {{ margin-left: {s["md"]}px; }}
+.linked.vertical > button:not(:first-child), .linked.vertical > entry:not(:first-child), .linked.vertical > spinbutton:not(:first-child), .linked.vertical > combobox:not(:first-child) {{ margin-top: {s["md"]}px; }}
 
 /* Inputs */
 entry, spinbutton {{ background-image: none; background-color: {normal_fill}; color: {fg}; caret-color: {fg}; {b_normal} border-radius: {R}px; min-height: {entry_h}px; padding: 0 {s["controlPaddingX"]}px; }}
+headerbar entry {{ padding: 0 {s["md"]}px; }}
+headerbar entry + label, headerbar label + entry {{ margin-left: {s["md"]}px; }}
 entry:hover, spinbutton:hover {{ background-color: {hover_fill}; {b_hover} }}
 entry:focus, spinbutton:focus {{ background-color: {focus_fill}; {b_focus} }}
 entry:disabled, spinbutton:disabled {{ color: {faint}; background-color: transparent; {b_normal} }}
@@ -1508,7 +1529,9 @@ entry button:active {{ background-color: {pressed}; }}
 entry progress, entry progress:backdrop {{ background-color: transparent; border: none; border-bottom: 2px solid {accent}; border-radius: 0; margin: 2px 0; }}
 spinbutton {{ padding: 0; }}
 spinbutton > entry, spinbutton > entry:hover, spinbutton > entry:focus, spinbutton > entry:disabled {{ border: none; border-image: none; background: transparent; min-height: 0; padding: 0 {s["controlPaddingX"]}px; }}
-spinbutton > button, spinbutton > button:hover, spinbutton > button:focus, spinbutton > button:active, spinbutton > button:checked, spinbutton > button:checked:hover, spinbutton > button:checked:focus, spinbutton > button:disabled {{ border: none; border-image: none; background: transparent; min-width: {s["controlHeight"] - 4}px; min-height: 0; padding: 0; margin: 1px; border-radius: {r}px; }}
+spinbutton.vertical > entry, spinbutton.vertical > entry:hover, spinbutton.vertical > entry:focus, spinbutton.vertical > entry:disabled {{ padding: {s["controlPaddingY"]}px {s["xs"]}px; min-height: {entry_h}px; }}
+spinbutton > button, spinbutton > button:hover, spinbutton > button:focus, spinbutton > button:active, spinbutton > button:checked, spinbutton > button:checked:hover, spinbutton > button:checked:focus, spinbutton > button:disabled {{ border: none; border-image: none; background: transparent; min-width: {s["controlHeight"] - 2 * nb - 2}px; min-height: 0; padding: 0; margin: {nb}px; border-radius: {r}px; }}
+spinbutton.vertical > button {{ min-width: {s["controlHeight"] - 2 * nb - 2}px; min-height: {s["controlHeight"] - 2 * nb - 2}px; }}
 spinbutton > button:disabled {{ color: {faint}; }}
 spinbutton > button:hover {{ background-color: {hover_fill}; }}
 spinbutton > button:active {{ background-color: {pressed}; }}
@@ -1516,7 +1539,7 @@ spinbutton > button:active {{ background-color: {pressed}; }}
 combobox, combobox > box.linked {{ border: none; background: transparent; }}
 menubutton arrow, combobox arrow {{ color: {chevron}; }}
 menubutton:disabled arrow, combobox button.combo:disabled arrow {{ color: {faint}; }}
-combobox button.combo, headerbar combobox button.combo {{ background-color: {normal_fill}; {b_normal} padding: 0 {s["controlGap"]}px 0 {s["controlPaddingX"]}px; min-height: {max(0, entry_h - 2 * int(reserve[0]))}px; }}
+combobox button.combo, headerbar combobox button.combo {{ background-color: {normal_fill}; {b_normal} padding: 0 {s["controlGap"]}px 0 {s["controlPaddingX"]}px; min-height: {entry_h}px; }}
 combobox button.combo:hover, headerbar combobox button.combo:hover {{ background-color: {hover_fill}; {b_hover} }}
 combobox button.combo:focus, headerbar combobox button.combo:focus {{ background-color: {focus_fill}; {b_focus} }}
 combobox button.combo:disabled, headerbar combobox button.combo:disabled {{ background-image: none; background-color: transparent; color: {faint}; {b_normal} }}
@@ -1579,8 +1602,10 @@ list, treeview, treeview.view, iconview.view, placessidebar {{ background-color:
 placessidebar > viewport > list, stacksidebar > scrolledwindow > viewport > list {{ background-color: transparent; color: {fg}; border: none; }}
 list > row, treeview.view, iconview.view, placessidebar row, stacksidebar row, flowbox > flowboxchild {{ min-height: {s["popupRowHeight"]}px; border-radius: {R}px; }}
 placessidebar row, stacksidebar row {{ padding: 0 {s["controlPaddingX"]}px; }}
+stacksidebar row label {{ font-size: {f["caption"]}px; }}
 list > row:hover, list > row:focus, treeview.view:hover, iconview.view:hover, iconview.view:focus, placessidebar row:hover, placessidebar row:focus, stacksidebar row:hover, stacksidebar row:focus, flowbox > flowboxchild:hover, flowbox > flowboxchild:focus {{ background-color: {hover_fill}; }}
 list > row:selected, list > row:selected:focus, treeview.view:selected, treeview.view:selected:focus, iconview.view:selected, placessidebar row:selected, stacksidebar row:selected, flowbox > flowboxchild:selected {{ background-color: {selected_fill}; color: {selected_text}; font-weight: bold; }}
+stacksidebar row:selected label {{ background-color: transparent; }}
 list.boxed-list, list.content, .card {{ background-color: {normal_fill}; color: {fg}; {b_plain} border-radius: {R}px; }}
 list.boxed-list > row, list.content > row {{ border-radius: 0; border-bottom: 1px solid {track}; padding: {s["md"]}px {s["rowPaddingX"]}px; }}
 list.boxed-list > row:last-child, list.content > row:last-child {{ border-bottom: none; }}

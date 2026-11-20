@@ -936,6 +936,7 @@ export function buildColorsCss(state) {
         `  --om-fg-darker-12: ${rgbaCss(darkerColor(fg, 1.2))};`,
         `  --om-urgent-fill: ${rgbaCss(withAlpha(urgent, 0.22))};`,
         `  --om-urgent-border: ${rgbaCss(withAlpha(urgent, 0.56))};`,
+        `  --om-accent-fill: ${rgbaCss(withAlpha(parseColor(pal.accent), 0.18))};`,
         `  --om-fg-rule: ${rgbaCss(withAlpha(fg, 0.1))};`,
         `  --om-fg-38: ${rgbaCss(withAlpha(fg, 0.38))};`,
         '  --window-bg-color: var(--om-bg);',
@@ -1026,16 +1027,16 @@ export function buildStructureCss(state) {
     const nb = Math.round(ctrl.normal.border.widths[0] || 0);
     const chromeBg = parseColor(tk.palette.background).a < 0.999 ? 'transparent' : 'var(--om-bg)';
     const bPopupThin = borderDecl(
-        borderWithWidth(surf.popups.border, Math.max(1, nb)),
+        borderWithWidth(ctrl.normal.border, Math.max(1, nb)),
         'om-normal-border',
         null,
-        R === 0
+        false
     );
     const tipBorder = borderWithWidth(
-        surf.tooltip.border,
+        ctrl.normal.border,
         Math.max(1, Math.round(borderMax(ctrl.normal.border)))
     );
-    const bTip = borderDecl(tipBorder, 'om-normal-border', null, R === 0);
+    const bTip = borderDecl(tipBorder, 'om-normal-border', null, false);
     const bPlain = borderDecl(ctrl.normal.border, 'om-normal-border', null);
     const bDialog = borderDecl(ctrl.normal.border, 'om-normal-border', null);
 
@@ -1098,8 +1099,10 @@ undershoot.top, undershoot.bottom, undershoot.left, undershoot.right { backgroun
 .card:hover.activatable { background: var(--om-hover-fill); }
 
 /* Floating surfaces: popups, menus, tooltips, dialogs, toasts, banners */
+popover, popover.background { background: transparent; border: none; }
 popover > contents, popover.background > contents { background: var(--om-popup-bg); color: var(--om-popup-fg); border-radius: ${R}px; padding: ${s.hairline}px; ${bPopupThin} }
-popover.menu > contents { padding: ${s.hairline}px; }
+popover.menu > contents { background: var(--om-menu-bg); color: var(--om-menu-fg); padding: ${s.hairline}px; }
+popover.menu box.vertical { padding: 0; margin: 0; }
 popover > arrow, popover.background > arrow, popover.menu > arrow { background: transparent; border: none; border-image: none; min-height: 0; min-width: 0; margin: 0; padding: 0; }
 tooltip, tooltip.background { background: var(--om-tooltip-bg); color: var(--om-tooltip-fg); border-radius: ${R}px; padding: ${s.controlPaddingY}px ${s.controlPaddingX}px; font-size: ${f.bodySmall}px; ${bTip} }
 tooltip > box { padding: 0; }
@@ -1132,7 +1135,8 @@ button.image-button { min-width: ${btnMinH}px; padding-left: ${s.controlPaddingY
 windowcontrols > button, windowcontrols > button.image-button { min-width: ${s.controlHeight - 2 * Math.round(reserve[0])}px; min-height: ${s.controlHeight - 2 * Math.round(reserve[0])}px; padding: 0; margin: 0 ${s.xxs}px; border-radius: ${r}px; }
 windowcontrols > button > image { background: none; padding: 0; border-radius: 0; }
 .linked > button, .linked > button:first-child, .linked > button:last-child, .linked > entry, .linked > entry:first-child, .linked > entry:last-child, .linked > spinbutton, .linked > spinbutton:first-child, .linked > spinbutton:last-child, .linked > menubutton > button, .linked > dropdown > button { border-radius: ${R}px; }
-.linked:not(.vertical) > button:not(:first-child):not(.combo), .linked:not(.vertical) > menubutton:not(:first-child) > button { margin-left: ${s.md}px; }
+.linked:not(.vertical) > button:not(:first-child):not(.combo), .linked:not(.vertical) > menubutton:not(:first-child) > button, .linked:not(.vertical) > entry:not(:first-child), .linked:not(.vertical) > spinbutton:not(:first-child), .linked:not(.vertical) > dropdown:not(:first-child), .linked:not(.vertical) > combobox:not(:first-child) { margin-left: ${s.md}px; }
+.linked.vertical > button:not(:first-child), .linked.vertical > menubutton:not(:first-child) > button, .linked.vertical > entry:not(:first-child), .linked.vertical > spinbutton:not(:first-child), .linked.vertical > dropdown:not(:first-child), .linked.vertical > combobox:not(:first-child) { margin-top: ${s.md}px; }
 splitbutton, toggle-group, toggle-group > toggle, toggle-group.round, toggle-group.round toggle { border-radius: ${R}px; }
 toggle-group.flat { background: transparent; box-shadow: none; }
 splitbutton > button, splitbutton > button:hover, splitbutton > button:focus-visible, splitbutton > button:checked, splitbutton > button:active, splitbutton > button:disabled { border-right-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
@@ -1143,6 +1147,8 @@ menubutton > button > box > arrow, dropdown arrow, combobox arrow, expander-widg
 
 /* Inputs: bordered at rest */
 entry, spinbutton, passwordentry, searchentry, .entry { min-height: ${entryH}px; padding: 0 ${s.controlPaddingX}px; border-radius: ${R}px; background: var(--om-normal-fill); color: var(--om-fg); caret-color: var(--om-fg); ${bNormal} }
+headerbar entry { padding: 0 ${s.md}px; }
+headerbar entry + label, headerbar label + entry { margin-left: ${s.md}px; }
 entry:hover, spinbutton:hover, searchentry:hover, passwordentry:hover, .entry:hover { background: var(--om-hover-fill); ${bHover} }
 entry:focus-within, spinbutton:focus-within, searchentry:focus-within, passwordentry:focus-within, .entry:focus-within { background: var(--om-focus-fill); ${bFocus} }
 entry:disabled, spinbutton:disabled { color: var(--om-faint); }
@@ -1157,9 +1163,11 @@ entry button:hover, passwordentry button:hover, searchentry button:hover, row.en
 entry button:active, passwordentry button:active, searchentry button:active, row.entry button:active { background: var(--om-pressed); }
 spinbutton { padding: 0; }
 spinbutton > text { padding: 0 ${s.controlPaddingX}px; border: none; background: transparent; }
+spinbutton.vertical > text { padding: ${s.controlPaddingY}px ${s.xs}px; min-height: ${entryH}px; }
 spinbutton > button, spinbutton > button.image-button,
 spinbutton > button:hover, spinbutton > button:focus-visible, spinbutton > button:active, spinbutton > button:checked, spinbutton > button:disabled,
 spinbutton > button.image-button:hover, spinbutton > button.image-button:focus-visible, spinbutton > button.image-button:active, spinbutton > button.image-button:checked, spinbutton > button.image-button:disabled { border: none; border-image: none; background: transparent; min-width: ${s.controlHeight - 2 * nb - 2}px; min-height: 0; padding: 0; border-radius: ${r}px; margin: ${nb}px; }
+spinbutton.vertical > button, spinbutton.vertical > button.image-button { min-width: ${s.controlHeight - 2 * nb - 2}px; min-height: ${s.controlHeight - 2 * nb - 2}px; }
 spinbutton > button:hover, spinbutton > button.image-button:hover { background: var(--om-hover-fill); }
 spinbutton > button:active, spinbutton > button.image-button:active { background: var(--om-pressed); }
 combobox, combobox > box.linked { border: none; background: transparent; }
@@ -1245,15 +1253,15 @@ columnview > header > button { background: transparent; border: none; border-ima
 columnview > header > button:hover { background: var(--om-hover-fill); color: var(--om-fg); }
 
 popover.menu modelbutton, popover.menu menuitem, popover modelbutton { min-height: ${s.popupRowHeight}px; padding: 0 ${s.controlPaddingX}px; border-radius: ${R}px; color: var(--om-popup-fg); background: transparent; }
-popover.menu modelbutton:hover, popover.menu modelbutton:selected, popover.menu modelbutton:focus-visible, popover modelbutton:hover, popover.menu menuitem:hover { background: var(--om-hover-fill); color: var(--om-hover-text); }
+popover.menu modelbutton:hover, popover.menu modelbutton:selected, popover.menu modelbutton:focus-visible, popover modelbutton:hover, popover.menu menuitem:hover { background: var(--om-accent-fill); color: var(--om-hover-text); }
 popover.menu modelbutton:active { background: var(--om-pressed); }
 popover.menu check, popover.menu radio { background: transparent; border: none; border-image: none; color: var(--om-accent); }
 popover.menu separator { margin: ${s.xxs}px 0; }
 popover.menu accelerator, modelbutton accelerator { color: var(--om-dim); }
 dropdown > popover listview > row, combobox popover row { min-height: ${s.popupRowHeight}px; padding: 0 ${s.controlPaddingX}px; border-radius: ${R}px; }
 dropdown > popover listview > row:selected { background: transparent; color: var(--om-popup-fg); }
-dropdown > popover listview > row:hover, dropdown > popover listview > row:focus-visible { background: var(--om-hover-fill); }
-dropdown > button, combobox > button, combobox > box > button.combo { min-height: ${Math.max(0, entryH - 2 * Math.round(reserve[0]))}px; padding: 0 ${s.controlGap}px 0 ${s.controlPaddingX}px; }
+dropdown > popover listview > row:hover, dropdown > popover listview > row:focus-visible { background: var(--om-accent-fill); }
+dropdown > button, combobox > button, combobox > box > button.combo { min-height: ${entryH}px; padding: 0 ${s.controlGap}px 0 ${s.controlPaddingX}px; }
 dropdown:disabled arrow, combobox:disabled arrow { color: var(--om-faint); }
 dropdown > popover check, dropdown > popover row image { color: var(--om-accent); }
 

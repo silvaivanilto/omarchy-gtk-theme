@@ -74,8 +74,19 @@ export const InputsPage = GObject.registerClass(
                 ])
             );
 
-            // Spin Button
+            // Spin Buttons
             const spinButton = new Gtk.SpinButton({
+                adjustment: new Gtk.Adjustment({
+                    lower: 0,
+                    upper: 100,
+                    step_increment: 1,
+                    page_increment: 10,
+                    value: 50,
+                }),
+            });
+
+            const verticalSpinButton = new Gtk.SpinButton({
+                orientation: Gtk.Orientation.VERTICAL,
                 adjustment: new Gtk.Adjustment({
                     lower: 0,
                     upper: 100,
@@ -88,6 +99,7 @@ export const InputsPage = GObject.registerClass(
             mainBox.append(
                 createPreferencesSection('Numeric Inputs', [
                     createWidgetRow('Spin Button', spinButton),
+                    createWidgetRow('Vertical Spin Button', verticalSpinButton),
                 ])
             );
 
