@@ -30,3 +30,7 @@ build/
 # Temporary files
 *.tmp
 .cache/
+
+# Python bytecode
+__pycache__/
+*.pyc

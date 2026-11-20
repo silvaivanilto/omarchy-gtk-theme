@@ -1,0 +1,2072 @@
+#!/usr/bin/env python3
+"""Apply the active Omarchy theme (or a fixture) to GTK 4 and GTK 3 user configs.
+
+Consumes the canonical `omarchy-theme --state` CLI from omarchy-ui when present
+(falling back to direct TOML/Hyprland/fontconfig resolution) and generates
+~/.config/gtk-4.0/omarchy.css and ~/.config/gtk-3.0/omarchy.css with exact
+omarchy-ui token parity (borders, spacings, colors, radii, flat surfaces).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+MARK_BEGIN = "/* omarchy-gtk-theme begin */"
+MARK_END = "/* omarchy-gtk-theme end */"
+
+OMARCHY_THEME_CANDIDATES = [
+    os.path.join(os.environ["OMARCHY_UI_DIR"], "target/release/omarchy-theme") if os.environ.get("OMARCHY_UI_DIR") else None,
+    shutil.which("omarchy-theme"),
+    str(Path.home() / ".local/bin/omarchy-theme"),
+    "/usr/bin/omarchy-theme",
+    str(Path(__file__).resolve().parent.parent.parent / "omarchy-ui/target/release/omarchy-theme"),
+]
+
+
+def find_omarchy_theme() -> str | None:
+    for cand in OMARCHY_THEME_CANDIDATES:
+        if cand and os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return cand
+    return None
+
+
+def clamp(v: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, v))
+
+
+def parse_hex_rgba(
+    s: str | None, default: tuple[int, int, int, float] = (0, 0, 0, 0.0)
+) -> tuple[int, int, int, float]:
+    """Parse a color token; invalid or empty input yields `default`."""
+    parsed = _parse_color_token(s)
+    return parsed if parsed is not None else default
+
+
+def rgba_css(c: tuple[int, int, int, float], alpha_override: float | None = None) -> str:
+    a = clamp(c[3] if alpha_override is None else alpha_override, 0.0, 1.0)
+    return f"rgba({int(round(c[0]))}, {int(round(c[1]))}, {int(round(c[2]))}, {a:.4f})"
+
+
+def with_alpha(c: tuple[int, int, int, float], alpha: float) -> tuple[int, int, int, float]:
+    return (c[0], c[1], c[2], clamp(alpha, 0.0, 1.0))
+
+
+def darker_color(c: tuple[int, int, int, float], factor: float) -> tuple[int, int, int, float]:
+    f = round(factor * 100)
+    if f < 100:
+        return c
+    MAX = 65535.0
+    r, g, b = (c[0] * 257.0 / MAX, c[1] * 257.0 / MAX, c[2] * 257.0 / MAX)
+    mx, mn = max(r, g, b), min(r, g, b)
+    delta = mx - mn
+    value = round(mx * MAX)
+    if delta <= 0.00001:
+        hue, sat = 65535, 0
+    else:
+        sat = round((delta / mx) * MAX)
+        if abs(r - mx) * 100000.0 <= min(abs(r), abs(mx)):
+            h = (g - b) / delta
+        elif abs(g - mx) * 100000.0 <= min(abs(g), abs(mx)):
+            h = 2.0 + (b - r) / delta
+        else:
+            h = 4.0 + (r - g) / delta
+        h *= 60.0
+        if h < 0:
+            h += 360.0
+        hue = round(h * 100.0)
+    v16 = (value * 100) // f
+    hf = 0.0 if hue == 65535 else hue / 6000.0
+    sf = sat / MAX
+    vf = v16 / MAX
+    if sf == 0.0:
+        rr = gg = bb = vf
+    else:
+        i = int(hf)
+        frac = hf - i
+        p = vf * (1.0 - sf)
+        if i & 1:
+            q = vf * (1.0 - sf * frac)
+            if i == 1:
+                rr, gg, bb = q, vf, p
+            elif i == 3:
+                rr, gg, bb = p, q, vf
+            else:
+                rr, gg, bb = vf, p, q
+        else:
+            t = vf * (1.0 - sf * (1.0 - frac))
+            if i == 0:
+                rr, gg, bb = vf, t, p
+            elif i == 2:
+                rr, gg, bb = p, vf, t
+            else:
+                rr, gg, bb = t, p, vf
+    to_byte = lambda x: int(round(clamp(round(x * MAX), 0, 65535) / 65535.0 * 255.0))
+    return (to_byte(rr), to_byte(gg), to_byte(bb), c[3])
+
+
+def mix_color(a: tuple[int, int, int, float], b: tuple[int, int, int, float], t: float) -> tuple[int, int, int, float]:
+    f = clamp(t, 0.0, 1.0)
+    return (
+        int(round(a[0] + (b[0] - a[0]) * f)),
+        int(round(a[1] + (b[1] - a[1]) * f)),
+        int(round(a[2] + (b[2] - a[2]) * f)),
+        a[3] + (b[3] - a[3]) * f,
+    )
+
+
+def _strip_comment(raw: str) -> str:
+    in_quote: str | None = None
+    for idx, ch in enumerate(raw):
+        if ch in ('"', "'"):
+            if in_quote is None:
+                in_quote = ch
+            elif in_quote == ch:
+                in_quote = None
+        elif ch == "#" and in_quote is None:
+            return raw[:idx].strip()
+    return raw.strip()
+
+
+def parse_toml_flat(path: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    if not path.is_file():
+        return out
+    section = ""
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = _strip_comment(raw)
+        if not line:
+            continue
+        sec = re.fullmatch(r"\[([^\]]+)\]", line)
+        if sec:
+            section = sec.group(1).strip().lower()
+            continue
+        if "=" in line:
+            k, v = line.split("=", 1)
+            val = v.strip()
+            if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+                val = val[1:-1]
+            key = k.strip().lower()
+            out[f"{section}.{key}" if section else key] = val
+    return out
+
+
+def _round_half_up(x: float) -> int:
+    return int(math.floor(x + 0.5)) if x >= 0 else -int(math.floor(-x + 0.5))
+
+
+_LINE_HEIGHT_CACHE: dict[str, float] = {}
+
+
+def _font_line_height_ratio(family: str) -> float:
+    key = family or "monospace"
+    if key in _LINE_HEIGHT_CACHE:
+        return _LINE_HEIGHT_CACHE[key]
+    ratio = 1.3
+    try:
+        import cairo
+        import gi
+
+        gi.require_version("Pango", "1.0")
+        gi.require_version("PangoCairo", "1.0")
+        from gi.repository import Pango, PangoCairo
+
+        fm = PangoCairo.FontMap.get_default()
+        ctx = fm.create_context()
+        fo = cairo.FontOptions()
+        fo.set_hint_metrics(cairo.HintMetrics.OFF)
+        PangoCairo.context_set_font_options(ctx, fo)
+        desc = Pango.FontDescription()
+        desc.set_family(key)
+        desc.set_absolute_size(1000 * Pango.SCALE)
+        metrics = ctx.get_metrics(desc, None)
+        measured = (metrics.get_ascent() + metrics.get_descent()) / float(Pango.SCALE) / 1000.0
+        if 0.8 <= measured < 3.0:
+            ratio = measured
+    except Exception:
+        ratio = 1.3
+    _LINE_HEIGHT_CACHE[key] = ratio
+    return ratio
+
+
+def _line_height_px(px: int, family: str) -> int:
+    return max(1, int(math.ceil(px * _font_line_height_ratio(family) - 1e-6)))
+
+
+def _hypr_socket_path(sock_name: str = ".socket.sock") -> str | None:
+    xdg_runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    base = Path(xdg_runtime) / "hypr"
+    sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+    if sig:
+        cand = base / sig / sock_name
+        if cand.exists():
+            return str(cand)
+    if not base.is_dir():
+        return None
+    best_path: str | None = None
+    best_mtime = -1.0
+    try:
+        for entry in base.iterdir():
+            if not entry.is_dir():
+                continue
+            cand = entry / sock_name
+            if not cand.exists():
+                continue
+            try:
+                mtime = entry.stat().st_mtime
+            except OSError:
+                mtime = 0.0
+            if mtime > best_mtime:
+                best_mtime = mtime
+                best_path = str(cand)
+    except OSError:
+        return None
+    return best_path
+
+
+def read_hypr_option(option: str, fallback: int | float) -> int | float:
+    raw = ""
+    sock_path = _hypr_socket_path(".socket.sock")
+    if sock_path:
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.settimeout(0.5)
+                s.connect(sock_path)
+                s.sendall(f"j/getoption {option}".encode("utf-8"))
+                chunks = []
+                while True:
+                    data = s.recv(4096)
+                    if not data:
+                        break
+                    chunks.append(data)
+                raw = b"".join(chunks).decode("utf-8", errors="replace").strip()
+        except OSError:
+            raw = ""
+    if not raw:
+        try:
+            res = subprocess.run(["hyprctl", "-j", "getoption", option], capture_output=True, text=True, timeout=1, check=False)
+            if res.returncode == 0:
+                raw = res.stdout.strip()
+        except Exception:
+            raw = ""
+    if raw:
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed.get("int"), (int, float)):
+                return parsed["int"]
+            if isinstance(parsed.get("float"), (int, float)):
+                return parsed["float"]
+            if isinstance(parsed.get("bool"), bool):
+                return 1 if parsed["bool"] else 0
+        except Exception:
+            pass
+    return fallback
+
+
+def resolve_font_family() -> str:
+    env_family = os.environ.get("OMARCHY_UI_FONT_FAMILY")
+    if env_family and env_family.strip():
+        return env_family.strip()
+    try:
+        res = subprocess.run(["fc-match", "-f", "%{family[0]}", "monospace"], capture_output=True, text=True, timeout=1, check=False)
+        if res.returncode == 0 and res.stdout.strip():
+            return res.stdout.strip()
+    except Exception:
+        pass
+    return "monospace"
+
+
+def load_canonical_state() -> dict | None:
+    cand = find_omarchy_theme()
+    if not cand:
+        return None
+    try:
+        res = subprocess.run([cand, "--state"], capture_output=True, text=True, timeout=3, check=False)
+        if res.returncode == 0 and res.stdout.strip():
+            return json.loads(res.stdout)
+    except Exception:
+        pass
+    return None
+
+
+def _parse_color_token(raw: str | None) -> tuple[int, int, int, float] | None:
+    if not raw:
+        return None
+    s = raw.strip()
+    m = re.fullmatch(r"#([0-9a-fA-F]{6})([0-9a-fA-F]{2})?", s)
+    if m:
+        h = m.group(1)
+        a = int(m.group(2), 16) / 255.0 if m.group(2) else 1.0
+        return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), a)
+    m = re.fullmatch(r"#([0-9a-fA-F]{3})", s)
+    if m:
+        h = m.group(1)
+        return (int(h[0] * 2, 16), int(h[1] * 2, 16), int(h[2] * 2, 16), 1.0)
+    m = re.fullmatch(r"0x([0-9a-fA-F]{8})", s, re.I)
+    if m:
+        h = m.group(1)
+        return (int(h[2:4], 16), int(h[4:6], 16), int(h[6:8], 16), int(h[0:2], 16) / 255.0)
+    m = re.fullmatch(r"rgba\(([0-9a-fA-F]{6})([0-9a-fA-F]{2})?\)", s, re.I)
+    if m:
+        h = m.group(1)
+        a = int(m.group(2), 16) / 255.0 if m.group(2) else 1.0
+        return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), a)
+    m = re.fullmatch(r"rgb\(([0-9a-fA-F]{6})\)", s, re.I)
+    if m:
+        h = m.group(1)
+        return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), 1.0)
+    m = re.fullmatch(r"rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)", s, re.I)
+    if m:
+        return (
+            int(clamp(int(m.group(1)), 0, 255)),
+            int(clamp(int(m.group(2)), 0, 255)),
+            int(clamp(int(m.group(3)), 0, 255)),
+            1.0,
+        )
+    m = re.fullmatch(r"rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9.]+)\s*\)", s, re.I)
+    if m:
+        return (
+            int(clamp(int(m.group(1)), 0, 255)),
+            int(clamp(int(m.group(2)), 0, 255)),
+            int(clamp(int(m.group(3)), 0, 255)),
+            clamp(float(m.group(4)), 0.0, 1.0),
+        )
+    return None
+
+
+def _parse_width_list(raw: str | None, fb: list[int]) -> list[int]:
+    if not raw:
+        return list(fb)
+    parts = raw.replace(",", " ").split()
+    nums: list[int] = []
+    for p in parts:
+        try:
+            nums.append(max(0, int(round(float(p)))))
+        except ValueError:
+            return list(fb)
+    if len(nums) == 1:
+        return [nums[0]] * 4
+    if len(nums) == 2:
+        return [nums[0], nums[1], nums[0], nums[1]]
+    if len(nums) == 3:
+        return [nums[0], nums[1], nums[2], nums[1]]
+    if len(nums) >= 4:
+        return nums[:4]
+    return list(fb)
+
+
+def fallback_state() -> dict:
+    """spec/tokens.md fallback when omarchy-theme binary isn't built."""
+    home = Path.home()
+    pinned = os.environ.get("OMARCHY_UI_THEME_DIR")
+    state_current = Path(os.environ.get("XDG_STATE_HOME", home / ".local/state")) / "omarchy/current"
+    theme_dir = Path(pinned) if pinned else state_current / "theme"
+    kv = parse_toml_flat(theme_dir / "colors.toml")
+    shell = parse_toml_flat(theme_dir / "shell.toml")
+    if not pinned:
+        shell.update(parse_toml_flat(Path(os.environ.get("XDG_CONFIG_HOME", home / ".config")) / "omarchy/shell.toml"))
+
+    fg_hex = kv.get("foreground") or kv.get("color7") or "#cacccc"
+    bg_hex = kv.get("background") or kv.get("color0") or "#101315"
+    ac_hex = kv.get("accent") or kv.get("color4") or fg_hex
+    ur_hex = kv.get("red") or kv.get("color1") or "#a55555"
+    mu_hex = kv.get("muted") or kv.get("color8") or fg_hex
+    su_hex = kv.get("green") or kv.get("color2") or "#7f9f6f"
+    wa_hex = kv.get("yellow") or kv.get("color3") or "#c0a060"
+    fg = parse_hex_rgba(fg_hex, (202, 204, 204, 1.0))
+    bg = parse_hex_rgba(bg_hex, (16, 19, 21, 1.0))
+    ac = parse_hex_rgba(ac_hex, fg)
+    ur = parse_hex_rgba(ur_hex, (165, 85, 85, 1.0))
+    mu = parse_hex_rgba(mu_hex, fg)
+    mode = "light" if kv.get("mode", "").lower() == "light" else "dark"
+    is_dark = mode == "dark"
+    dim_raw = kv.get("dark_foreground") or kv.get("dark_fg")
+    dim = parse_hex_rgba(dim_raw, fg) if dim_raw else (darker_color(fg, 1.5) if is_dark else mix_color(fg, bg, 1.0 / 3.0))
+    faint_raw = kv.get("muted") or kv.get("color8")
+    faint = parse_hex_rgba(faint_raw, fg) if faint_raw else (darker_color(fg, 2.0) if is_dark else mix_color(fg, bg, 0.5))
+    hex_rgba = lambda c: f"#{int(c[0]):02x}{int(c[1]):02x}{int(c[2]):02x}{int(round(clamp(c[3], 0.0, 1.0)*255)):02x}"
+    times_alpha = lambda c, a: (c[0], c[1], c[2], clamp(c[3] * clamp(a, 0.0, 1.0), 0.0, 1.0))
+
+    r_env = os.environ.get("OMARCHY_UI_ROUNDING")
+    radius = max(0, int(round(float(r_env)))) if r_env is not None else (0 if pinned else max(0, int(round(float(read_hypr_option("decoration:rounding", 0))))))
+    rm_env = os.environ.get("OMARCHY_UI_REDUCE_MOTION")
+    reduce_motion = (rm_env.strip() == "1") if rm_env is not None else (False if pinned else (read_hypr_option("animations:enabled", 1) == 0))
+    try:
+        base_size = max(1, int(round(float(shell.get("font.base-size", "12")))))
+    except ValueError:
+        base_size = 12
+    try:
+        sc = max(0.0, float(shell.get("spacing.scale", "1")))
+    except ValueError:
+        sc = 1.0
+    scale_with_font = shell.get("spacing.scale-with-font", "true").lower() not in ("false", "0", "no", "off")
+    eff_scale = sc * (base_size / 12.0 if scale_with_font else 1.0)
+    sp_scaled = lambda px: 0 if px <= 0 else max(1, int(math.floor(px * eff_scale + 0.5)))
+
+    def sp_tok(key: str, base_px: int) -> int:
+        raw = shell.get(f"spacing.{key}")
+        if raw is not None:
+            try:
+                return max(0, int(round(float(raw))))
+            except ValueError:
+                pass
+        return sp_scaled(base_px)
+
+    def fp_tok(key: str, mult: float) -> int:
+        raw = shell.get(f"font.{key}")
+        if raw is not None:
+            try:
+                return max(1, int(round(float(raw))))
+            except ValueError:
+                pass
+        return max(1, int(math.floor(base_size * mult + 0.5)))
+
+    roles_map = {
+        "foreground": fg,
+        "text": fg,
+        "accent": ac,
+        "urgent": ur,
+        "muted": mu,
+        "background": bg,
+        "transparent": (0, 0, 0, 0.0),
+    }
+
+    def resolve_ref(raw: str | None) -> str:
+        cur = (raw or "").strip()
+        seen: set[str] = set()
+        while cur and "." in cur and " " not in cur and not cur.startswith("#"):
+            key = cur.lower()
+            if key in seen or key not in shell:
+                break
+            seen.add(key)
+            cur = shell[key].strip()
+        return cur
+
+    def shell_get(section: str, key: str) -> str:
+        val = shell.get(f"{section}.{key}")
+        if val is None and section == "controls":
+            val = shell.get(f"style.{key}")
+        return (val or "").strip()
+
+    def alpha_of(section: str, key: str, fb: float) -> float:
+        raw = shell_get(section, key)
+        if not raw:
+            return fb
+        try:
+            return clamp(float(raw), 0.0, 1.0)
+        except ValueError:
+            return fb
+
+    def composed(section: str, key: str, alpha_key: str, fb_col: tuple[int, int, int, float], fb_alpha: float) -> tuple[int, int, int, float]:
+        a = alpha_of(section, alpha_key, fb_alpha)
+        raw = resolve_ref(shell_get(section, key))
+        role = raw.lower()
+        if role in roles_map:
+            return times_alpha(roles_map[role], a)
+        parsed = _parse_color_token(raw)
+        if parsed is not None:
+            return times_alpha(parsed, a)
+        return times_alpha(fb_col, a)
+
+    def flat_color(section: str, key: str, fb_col: tuple[int, int, int, float]) -> tuple[int, int, int, float]:
+        raw = resolve_ref(shell_get(section, key))
+        if raw.lower() in roles_map:
+            return roles_map[raw.lower()]
+        parsed = _parse_color_token(raw)
+        return parsed if parsed is not None else fb_col
+
+    def css_color(raw: str, opacity: float, fb_col: tuple[int, int, int, float]) -> tuple[int, int, int, float] | None:
+        s = raw.strip()
+        if not s:
+            return None
+        role = s.lower()
+        if role in roles_map:
+            return times_alpha(roles_map[role], opacity)
+        parsed = _parse_color_token(s)
+        if parsed is not None:
+            return times_alpha(parsed, opacity)
+        return fb_col
+
+    def parse_border_value(raw: str, fb_col: tuple[int, int, int, float], opacity: float, widths: list[int], legacy_grad: str = "") -> dict:
+        fb_rgba = times_alpha(fb_col, opacity)
+        cleaned = raw.strip()
+        if not cleaned:
+            colors = [fb_rgba]
+            angle = 0.0
+        else:
+            angle = 0.0
+            colors = []
+            for tok in cleaned.split():
+                m_ang = re.fullmatch(r"(-?\d+(?:\.\d+)?)deg", tok, re.I)
+                if m_ang:
+                    angle = float(m_ang.group(1))
+                    continue
+                col = css_color(tok, opacity, fb_col)
+                if col is not None:
+                    colors.append(col)
+            if not colors:
+                colors = [fb_rgba]
+        grad = {"angle": angle, "colors": [hex_rgba(c) for c in colors]} if len(colors) > 1 else None
+        if grad is None and legacy_grad.strip():
+            leg_colors: list[tuple[int, int, int, float]] = []
+            leg_angle = 0.0
+            for tok in legacy_grad.strip().split():
+                m_ang = re.fullmatch(r"(-?\d+(?:\.\d+)?)deg", tok, re.I)
+                if m_ang:
+                    leg_angle = float(m_ang.group(1))
+                    continue
+                col = css_color(tok, opacity, colors[0])
+                if col is not None:
+                    leg_colors.append(col)
+            if len(leg_colors) > 1:
+                grad = {"angle": leg_angle, "colors": [hex_rgba(c) for c in leg_colors]}
+        return {"color": hex_rgba(colors[0]), "widths": widths, "gradient": grad}
+
+    def widths_for(section: str, prefix: str, fb_widths: list[int]) -> list[int]:
+        w = _parse_width_list(shell_get(section, prefix), fb_widths)
+        for idx, side in enumerate(("top", "right", "bottom", "left")):
+            sval = shell_get(section, f"{prefix}-{side}")
+            if sval:
+                try:
+                    w[idx] = max(0, int(round(float(sval))))
+                except ValueError:
+                    pass
+        return w
+
+    def state_color(key: str, fb: tuple[int, int, int, float]) -> tuple[int, int, int, float]:
+        raw = resolve_ref(shell_get("controls", key))
+        val = raw.lower()
+        if val in roles_map:
+            return roles_map[val]
+        parsed = _parse_color_token(raw)
+        return parsed if parsed is not None else fb
+
+    def control_border(prefix: str, fb_col: tuple[int, int, int, float], opacity: float, fb_w: int) -> dict:
+        raw = resolve_ref(shell_get("controls", f"{prefix}-border"))
+        legacy = shell_get("controls", f"{prefix}-border-gradient")
+        w = widths_for("controls", f"{prefix}-border-width", [fb_w] * 4)
+        return parse_border_value(raw, fb_col, opacity, w, legacy)
+
+    def surface_border(section: str, fb_col: tuple[int, int, int, float], fb_w: int) -> dict:
+        opacity = alpha_of(section, "border-alpha", 1.0)
+        raw = resolve_ref(shell_get(section, "border"))
+        legacy = shell_get(section, "border-gradient")
+        w = widths_for(section, "border-width", [fb_w] * 4)
+        return parse_border_value(raw, fb_col, opacity, w, legacy)
+
+    normal_base = state_color("normal-color", fg)
+    hover_base = state_color("hover-cursor-color", fg)
+    focus_raw = shell_get("controls", "focus-color").lower()
+    focus_base = hover_base if focus_raw in ("", "hover", "hover-cursor", "inherit") else state_color("focus-color", hover_base)
+    selected_base = state_color("selected-color", fg)
+    pressed_base = state_color("pressed-color", hover_base)
+    selection_base = state_color("selection-color", fg)
+
+    normal_w_base = widths_for("controls", "normal-border-width", [1, 1, 1, 1])[0]
+    hover_w_base = widths_for("controls", "hover-cursor-border-width", [normal_w_base] * 4)[0]
+
+    normal_fill_a = alpha_of("controls", "normal-fill-alpha", 0.04)
+    normal_b_a = alpha_of("controls", "normal-border-alpha", 0.40)
+    hover_fill_a = alpha_of("controls", "hover-cursor-fill-alpha", 0.08)
+    hover_b_a = alpha_of("controls", "hover-cursor-border-alpha", 0.25)
+    focus_fill_a = alpha_of("controls", "focus-fill-alpha", hover_fill_a)
+    focus_b_a = alpha_of("controls", "focus-border-alpha", hover_b_a)
+    selected_fill_a = alpha_of("controls", "selected-fill-alpha", 0.18)
+    selected_b_a = alpha_of("controls", "selected-border-alpha", 1.0)
+    pressed_fill_a = alpha_of("controls", "pressed-fill-alpha", 0.22)
+    selection_fill_a = alpha_of("controls", "selection-fill-alpha", 0.35)
+
+    normal_border_spec = control_border("normal", normal_base, normal_b_a, 1)
+    hover_border_spec = control_border("hover-cursor", hover_base, hover_b_a, normal_w_base)
+    focus_border_spec = control_border("focus", focus_base, focus_b_a, hover_w_base)
+    selected_border_spec = control_border("selected", selected_base, selected_b_a, 0)
+
+    surf_default_w = max(2, max(normal_border_spec["widths"]))
+    menu_scrim = composed("menu", "scrim", "scrim-alpha", bg, 0.5)
+    theme_name = theme_dir.name if pinned else ((state_current / "theme.name").read_text(encoding="utf-8", errors="replace").strip() if (state_current / "theme.name").is_file() else "custom")
+    return {
+        "theme": theme_name or "custom",
+        "tokens": {
+            "mode": mode,
+            "radius": radius,
+            "reduceMotion": reduce_motion,
+            "palette": {
+                "foreground": hex_rgba(fg),
+                "background": hex_rgba(bg),
+                "accent": hex_rgba(ac),
+                "urgent": hex_rgba(ur),
+                "muted": hex_rgba(mu),
+                "success": hex_rgba(parse_hex_rgba(su_hex, (127, 159, 111, 1.0))),
+                "warning": hex_rgba(parse_hex_rgba(wa_hex, (192, 160, 96, 1.0))),
+            },
+            "roles": {
+                "textDim": hex_rgba(dim),
+                "textFaint": hex_rgba(faint),
+                "track": hex_rgba(times_alpha(fg, 0.12)),
+                "scrim": hex_rgba(menu_scrim),
+            },
+            "font": {
+                "resolvedFamily": resolve_font_family(),
+                "baseSize": base_size,
+                "caption": fp_tok("caption", 0.833),
+                "bodySmall": fp_tok("body-small", 0.917),
+                "body": fp_tok("body", 1.0),
+                "subtitle": fp_tok("subtitle", 1.083),
+                "title": fp_tok("title", 1.167),
+                "heading": fp_tok("heading", 1.333),
+                "display": fp_tok("display", 2.0),
+            },
+            "spacing": {
+                "scale": round(eff_scale, 4),
+                "hairline": max(1, sp_scaled(1)),
+                "xxs": sp_tok("xxs", 2),
+                "xs": sp_tok("xs", 3),
+                "sm": sp_tok("sm", 4),
+                "md": sp_tok("md", 6),
+                "lg": sp_tok("lg", 8),
+                "controlGap": sp_tok("control-gap", 8),
+                "controlPaddingX": sp_tok("control-padding-x", 10),
+                "controlPaddingY": sp_tok("control-padding-y", 6),
+                "inputPaddingY": sp_tok("input-padding-y", 7),
+                "controlHeight": sp_tok("control-height", 28),
+                "popupRowHeight": sp_tok("popup-row-height", 28),
+                "rowGap": sp_tok("row-gap", 8),
+                "rowPaddingX": sp_tok("row-padding-x", 12),
+                "labelGap": sp_tok("label-gap", 4),
+                "panelGap": sp_tok("panel-gap", 14),
+                "panelPadding": sp_tok("panel-padding", 18),
+                "popupPadding": sp_tok("popup-padding", 14),
+                "meterThickness": sp_tok("meter-thickness", 6),
+                "scrollbarThickness": sp_tok("scrollbar-thickness", 6),
+            },
+            "controls": {
+                "normal": {"fill": hex_rgba(times_alpha(normal_base, normal_fill_a)), "border": normal_border_spec, "text": hex_rgba(fg)},
+                "hover": {"fill": hex_rgba(times_alpha(hover_base, hover_fill_a)), "border": hover_border_spec, "text": hex_rgba(fg)},
+                "focus": {"fill": hex_rgba(times_alpha(focus_base, focus_fill_a)), "border": focus_border_spec, "text": hex_rgba(fg)},
+                "selected": {"fill": hex_rgba(times_alpha(selected_base, selected_fill_a)), "border": selected_border_spec, "text": hex_rgba(selected_base)},
+                "pressed": {"fill": hex_rgba(times_alpha(pressed_base, pressed_fill_a))},
+                "selection": {"fill": hex_rgba(times_alpha(selection_base, selection_fill_a))},
+            },
+            "surfaces": {
+                "popups": {"background": hex_rgba(composed("popups", "background", "background-alpha", bg, 1.0)), "text": hex_rgba(flat_color("popups", "text", fg)), "border": surface_border("popups", ac, surf_default_w)},
+                "tooltip": {"background": hex_rgba(composed("tooltip", "background", "background-alpha", bg, 1.0)), "text": hex_rgba(flat_color("tooltip", "text", fg)), "border": surface_border("tooltip", fg, 1)},
+                "menu": {"background": hex_rgba(composed("menu", "background", "background-alpha", bg, 1.0)), "text": hex_rgba(flat_color("menu", "text", fg)), "border": surface_border("menu", fg, surf_default_w), "scrim": hex_rgba(menu_scrim), "selectedBackground": hex_rgba(composed("menu", "selected-background", "selected-background-alpha", fg, 0.08)), "selectedText": hex_rgba(flat_color("menu", "selected-text", ac))},
+            },
+            "motion": {"theme": 280, "ease": [0.25, 0.1, 0.25, 1.0]},
+        },
+    }
+
+
+def border_is_none(b: dict) -> bool:
+    return max(b.get("widths", [0, 0, 0, 0])) <= 0
+
+
+def border_max(b: dict) -> float:
+    return max(b.get("widths", [0, 0, 0, 0]))
+
+
+def border_with_width(b: dict, w: float) -> dict:
+    return {**b, "widths": [w, w, w, w]}
+
+
+def border_reserve(specs: list[dict]) -> list[float]:
+    return [max(float(s.get("widths", [0, 0, 0, 0])[i]) for s in specs) for i in range(4)]
+
+
+def border_decl_gtk4(b: dict, var_name: str, reserve: list[float] | None, allow_gradient: bool = True) -> str:
+    bw = [float(x) for x in b.get("widths", [0, 0, 0, 0])]
+    w = [max(reserve[i], bw[i]) if reserve else bw[i] for i in range(4)]
+    out = f"border-style: solid; border-width: {w[0]:g}px {w[1]:g}px {w[2]:g}px {w[3]:g}px; "
+    if border_is_none(b):
+        return out + "border-color: transparent; border-image: none;"
+    grad = b.get("gradient")
+    if allow_gradient and grad and len(grad.get("colors", [])) > 1:
+        stops = ", ".join(f"var(--{var_name}-{i})" for i in range(len(grad["colors"])))
+        out += f"border-color: var(--{var_name}); border-image: linear-gradient({grad['angle'] + 90:g}deg, {stops}) 1; "
+        if reserve:
+            out += f"border-width: {bw[0]:g}px {bw[1]:g}px {bw[2]:g}px {bw[3]:g}px;"
+        return out
+    if reserve and any(bw[i] < w[i] for i in range(4)):
+        cols = [f"var(--{var_name})" if bw[i] > 0 else "transparent" for i in range(4)]
+        return out + f"border-color: {cols[0]} {cols[1]} {cols[2]} {cols[3]}; border-image: none;"
+    return out + f"border-color: var(--{var_name}); border-image: none;"
+
+
+def border_vars(name: str, b: dict, allow_gradient: bool = True) -> list[str]:
+    lines = [f"  --{name}: {rgba_css(parse_hex_rgba(b['color']))};"]
+    grad = b.get("gradient")
+    if allow_gradient and grad and len(grad.get("colors", [])) > 1:
+        for i, stop in enumerate(grad["colors"]):
+            lines.append(f"  --{name}-{i}: {rgba_css(parse_hex_rgba(stop))};")
+    return lines
+
+
+def _control_metrics(tk: dict) -> dict[str, int]:
+    """Shared switch/slider/entry geometry derived from spacing and font tokens."""
+    s = tk["spacing"]
+    f = tk["font"]
+    R = max(0, int(tk["radius"]))
+    fam = f.get("resolvedFamily") or "monospace"
+    space = lambda px: 0 if px <= 0 else max(1, _round_half_up(px * float(s["scale"])))
+    track_h = max(22, _round_half_up(s["controlHeight"] * 0.55))
+    knob = max(6, _round_half_up(track_h * 0.72))
+    slider_track = max(4, _round_half_up(s["controlHeight"] * 0.11))
+    slider_knob = max(14, _round_half_up(s["controlHeight"] * 0.38))
+    ring = max(1, space(2))
+    return {
+        "track_h": track_h,
+        "track_w": _round_half_up(track_h * 1.9),
+        "knob": knob,
+        "knob_inset": max(1, _round_half_up((track_h - knob) / 2.0)),
+        "sw_r": track_h // 2 if R > 0 else 0,
+        "knob_r": knob // 2 if R > 0 else 0,
+        "slider_track": slider_track,
+        "slider_knob": slider_knob,
+        "scale_pad_y": (max(space(22), slider_knob + s["md"]) - slider_track) // 2,
+        "mark_w": ring,
+        "mark_h": slider_track + space(4),
+        "ring": ring,
+        "box": space(16),
+        "space_24": max(s["scrollbarThickness"], space(24)),
+        "space_6": space(6),
+        "entry_h": _line_height_px(f["body"], fam) + 2 * s["inputPaddingY"],
+    }
+
+
+def generate_gtk4_css(state: dict) -> str:
+    """Clean omarchy-ui GTK 4 / libadwaita CSS built from scratch by semantic layer."""
+    tk = state["tokens"]
+    pal = tk["palette"]
+    roles = tk["roles"]
+    ctrl = tk["controls"]
+    surf = tk["surfaces"]
+    f = tk["font"]
+    s = tk["spacing"]
+    R = max(0, int(tk["radius"]))
+    r = min(4, R)
+    theme_name = state.get("theme", "custom")
+    fam = (f.get("resolvedFamily") or "monospace").replace('"', '\\"')
+
+    fg = parse_hex_rgba(pal["foreground"])
+    bg = parse_hex_rgba(pal["background"])
+    urgent = parse_hex_rgba(pal["urgent"])
+    bg_zero = rgba_css(bg, 0.0)
+
+    bg_translucent = bg[3] < 0.999
+    chrome_bg = "transparent" if bg_translucent else "var(--om-bg)"
+
+    vars_lines = [
+        f"  --om-fg: {rgba_css(fg)};",
+        f"  --om-bg: {rgba_css(bg)};",
+        f"  --om-accent: {rgba_css(parse_hex_rgba(pal['accent']))};",
+        f"  --om-urgent: {rgba_css(urgent)};",
+        f"  --om-success: {rgba_css(parse_hex_rgba(pal['success']))};",
+        f"  --om-warning: {rgba_css(parse_hex_rgba(pal['warning']))};",
+        f"  --om-dim: {rgba_css(parse_hex_rgba(roles['textDim']))};",
+        f"  --om-faint: {rgba_css(parse_hex_rgba(roles['textFaint']))};",
+        f"  --om-track: {rgba_css(parse_hex_rgba(roles['track']))};",
+        f"  --om-scrim: {rgba_css(parse_hex_rgba(roles['scrim']))};",
+        f"  --om-normal-fill: {rgba_css(parse_hex_rgba(ctrl['normal']['fill']))};",
+        *border_vars("om-normal-border", ctrl["normal"]["border"]),
+        f"  --om-hover-fill: {rgba_css(parse_hex_rgba(ctrl['hover']['fill']))};",
+        *border_vars("om-hover-border", ctrl["hover"]["border"]),
+        f"  --om-hover-text: {rgba_css(parse_hex_rgba(ctrl['hover']['text']))};",
+        f"  --om-focus-fill: {rgba_css(parse_hex_rgba(ctrl['focus']['fill']))};",
+        *border_vars("om-focus-border", ctrl["focus"]["border"]),
+        f"  --om-selected-fill: {rgba_css(parse_hex_rgba(ctrl['selected']['fill']))};",
+        *([] if border_is_none(ctrl["selected"]["border"]) else border_vars("om-selected-border", ctrl["selected"]["border"])),
+        f"  --om-selected-text: {rgba_css(parse_hex_rgba(ctrl['selected']['text']))};",
+        f"  --om-pressed: {rgba_css(parse_hex_rgba(ctrl['pressed']['fill']))};",
+        f"  --om-selection: {rgba_css(parse_hex_rgba(ctrl['selection']['fill']))};",
+        f"  --om-popup-bg: {rgba_css(parse_hex_rgba(surf['popups']['background']))};",
+        f"  --om-popup-fg: {rgba_css(parse_hex_rgba(surf['popups']['text']))};",
+        *border_vars("om-popup-border", surf["popups"]["border"], allow_gradient=(R == 0)),
+        f"  --om-menu-bg: {rgba_css(parse_hex_rgba(surf['menu']['background']))};",
+        f"  --om-menu-fg: {rgba_css(parse_hex_rgba(surf['menu']['text']))};",
+        *border_vars("om-menu-border", surf["menu"]["border"], allow_gradient=(R == 0)),
+        f"  --om-tooltip-bg: {rgba_css(parse_hex_rgba(surf['tooltip']['background']))};",
+        f"  --om-tooltip-fg: {rgba_css(parse_hex_rgba(surf['tooltip']['text']))};",
+        *border_vars("om-tooltip-border", surf["tooltip"]["border"], allow_gradient=(R == 0)),
+        f"  --om-menu-selected-fg: {rgba_css(parse_hex_rgba(surf['menu']['selectedText']))};",
+        f"  --om-knob-off: {rgba_css(darker_color(fg, 1.25))};",
+        f"  --om-fg-darker-14: {rgba_css(darker_color(fg, 1.4))};",
+        f"  --om-fg-darker-12: {rgba_css(darker_color(fg, 1.2))};",
+        f"  --om-urgent-fill: {rgba_css(with_alpha(urgent, 0.22))};",
+        f"  --om-urgent-border: {rgba_css(with_alpha(urgent, 0.56))};",
+        f"  --om-fg-rule: {rgba_css(with_alpha(fg, 0.10))};",
+        f"  --om-fg-38: {rgba_css(with_alpha(fg, 0.38))};",
+        "  --window-bg-color: var(--om-bg);",
+        "  --window-fg-color: var(--om-fg);",
+        f"  --view-bg-color: {chrome_bg};",
+        "  --view-fg-color: var(--om-fg);",
+        f"  --headerbar-bg-color: {chrome_bg};",
+        "  --headerbar-fg-color: var(--om-fg);",
+        f"  --headerbar-backdrop-color: {chrome_bg};",
+        "  --headerbar-border-color: var(--om-track);",
+        f"  --headerbar-shade-color: {bg_zero};",
+        f"  --headerbar-darker-shade-color: {bg_zero};",
+        f"  --sidebar-bg-color: {chrome_bg};",
+        "  --sidebar-fg-color: var(--om-fg);",
+        f"  --sidebar-backdrop-color: {chrome_bg};",
+        "  --sidebar-border-color: var(--om-track);",
+        f"  --sidebar-shade-color: {bg_zero};",
+        f"  --secondary-sidebar-bg-color: {chrome_bg};",
+        "  --secondary-sidebar-fg-color: var(--om-fg);",
+        f"  --secondary-sidebar-backdrop-color: {chrome_bg};",
+        "  --secondary-sidebar-border-color: var(--om-track);",
+        f"  --secondary-sidebar-shade-color: {bg_zero};",
+        "  --card-bg-color: var(--om-normal-fill);",
+        "  --card-fg-color: var(--om-fg);",
+        f"  --card-shade-color: {bg_zero};",
+        "  --dialog-bg-color: var(--om-bg);",
+        "  --dialog-fg-color: var(--om-fg);",
+        "  --popover-bg-color: var(--om-popup-bg);",
+        "  --popover-fg-color: var(--om-popup-fg);",
+        f"  --popover-shade-color: {bg_zero};",
+        "  --overview-bg-color: var(--om-bg);",
+        "  --overview-fg-color: var(--om-fg);",
+        "  --thumbnail-bg-color: var(--om-bg);",
+        "  --thumbnail-fg-color: var(--om-fg);",
+        f"  --shade-color: {bg_zero};",
+        "  --scrollbar-outline-color: var(--om-bg);",
+        "  --border-color: var(--om-normal-border);",
+        "  --accent-color: var(--om-accent);",
+        "  --accent-bg-color: var(--om-accent);",
+        "  --accent-fg-color: var(--om-bg);",
+        "  --destructive-color: var(--om-urgent);",
+        "  --destructive-bg-color: var(--om-urgent);",
+        "  --destructive-fg-color: var(--om-bg);",
+        "  --success-color: var(--om-success);",
+        "  --success-bg-color: var(--om-success);",
+        "  --success-fg-color: var(--om-bg);",
+        "  --warning-color: var(--om-warning);",
+        "  --warning-bg-color: var(--om-warning);",
+        "  --warning-fg-color: var(--om-bg);",
+        "  --error-color: var(--om-urgent);",
+        "  --error-bg-color: var(--om-urgent);",
+        "  --error-fg-color: var(--om-bg);",
+        "  --active-toggle-bg-color: var(--om-selected-fill);",
+        "  --active-toggle-fg-color: var(--om-selected-text);",
+        "  --slider-border-color: var(--om-popup-bg);",
+    ]
+
+    reserve = border_reserve([ctrl["normal"]["border"], ctrl["hover"]["border"], ctrl["focus"]["border"], ctrl["selected"]["border"]])
+    b_normal = border_decl_gtk4(ctrl["normal"]["border"], "om-normal-border", reserve)
+    b_hover = border_decl_gtk4(ctrl["hover"]["border"], "om-hover-border", reserve)
+    b_focus = border_decl_gtk4(ctrl["focus"]["border"], "om-focus-border", reserve)
+    b_none = border_decl_gtk4({"color": "#00000000", "widths": [0, 0, 0, 0], "gradient": None}, "om-normal-border", reserve)
+    b_selected = border_decl_gtk4(ctrl["normal"]["border"], "om-normal-border", reserve) if border_is_none(ctrl["selected"]["border"]) else border_decl_gtk4(ctrl["selected"]["border"], "om-selected-border", reserve)
+    nb = int(round(ctrl["normal"]["border"]["widths"][0]))
+    b_popup_thin = border_decl_gtk4(border_with_width(surf["popups"]["border"], max(1, nb)), "om-normal-border", None, allow_gradient=(R == 0))
+    tip_b = border_with_width(surf["tooltip"]["border"], max(1, int(round(border_max(ctrl["normal"]["border"])))))
+    b_tip = border_decl_gtk4(tip_b, "om-normal-border", None, allow_gradient=(R == 0))
+    b_plain = border_decl_gtk4(ctrl["normal"]["border"], "om-normal-border", None)
+    b_dialog = border_decl_gtk4(ctrl["normal"]["border"], "om-normal-border", None)
+
+    m = _control_metrics(tk)
+    track_h, track_w, knob, knob_inset = m["track_h"], m["track_w"], m["knob"], m["knob_inset"]
+    sw_r, knob_r = m["sw_r"], m["knob_r"]
+    slider_track, slider_knob = m["slider_track"], m["slider_knob"]
+    ring, box, entry_h = m["ring"], m["box"], m["entry_h"]
+    btn_min_h = max(0, s["controlHeight"] - 2 * int(reserve[0]) - 2 * s["controlPaddingY"])
+    btn_min_w = max(0, s["controlHeight"] - 2 * int(reserve[3]) - 2 * s["controlPaddingX"])
+    sel_border_css = "transparent" if border_is_none(ctrl["selected"]["border"]) else "var(--om-selected-border)"
+    chk_border_css = "var(--om-normal-border)" if border_is_none(ctrl["selected"]["border"]) else "var(--om-selected-border)"
+    sw_ring_offset = max(1, m["space_6"] - nb)
+    meter_r = min(r, s["meterThickness"] // 2)
+
+    return f"""/* Generated from scratch by omarchy-gtk-apply for GTK 4: {theme_name} ({tk["mode"]}, radius {R}px) */
+:root {{
+{chr(10).join(vars_lines)}
+}}
+
+/* Layer 0: Base reset — single monospace font, flat, padding-box fill (no border double-tint) */
+* {{ font-family: "{fam}", monospace; background-clip: padding-box; -gtk-icon-shadow: none; text-shadow: none; box-shadow: none; outline: none; }}
+*:focus-visible {{ outline: none; }}
+window, popover, tooltip, dialog {{ font-size: {f["body"]}px; font-weight: normal; }}
+window, window.background, dialog.background, .background {{ background-color: var(--om-bg); color: var(--om-fg); }}
+window.csd, window.csd:backdrop, window.csd.tiled, window.solid-csd, window.solid-csd:backdrop, window.dialog, window.messagedialog, window.messagedialog.csd:not(.solid-csd), window.dialog-window.alert.csd:not(.solid-csd), dialog.floating sheet, bottom-sheet > sheet, bottom-sheet > sheet > outline {{ border-radius: {R}px; box-shadow: none; outline: none; }}
+
+/* Typography scale */
+.title-1, .large-title {{ font-size: {f["display"]}px; font-weight: bold; }}
+.title-2 {{ font-size: {f["heading"]}px; font-weight: bold; }}
+.title-3 {{ font-size: {f["title"]}px; font-weight: bold; }}
+.title-4 {{ font-size: {f["subtitle"]}px; font-weight: bold; }}
+.heading, .title, windowtitle .title {{ font-weight: bold; font-size: {f["body"]}px; }}
+.caption, .subtitle, windowtitle .subtitle, .caption-heading {{ font-size: {f["caption"]}px; }}
+.caption-heading {{ font-weight: bold; }}
+.body, .monospace {{ font-size: {f["body"]}px; }}
+.dim-label, .subtitle, label.dim-label, row .subtitle, .dimmed {{ color: var(--om-dim); opacity: 1; }}
+label:disabled, *:disabled > label {{ color: var(--om-faint); }}
+selection, *:selected selection, text selection, label selection, entry selection {{ background-color: var(--om-selection); color: var(--om-fg); }}
+link, .link {{ color: var(--om-accent); }}
+
+/* Layer 1: In-window surfaces — omarchy-ui (gtk/src/omarchy-css.c) */
+separator {{ background-color: var(--om-track); min-width: 1px; min-height: 1px; }}
+paned > separator, navigation-split-view > separator, overlay-split-view > separator {{ background: var(--om-track); min-width: 1px; min-height: 1px; }}
+headerbar {{ background: {chrome_bg}; background-clip: border-box; color: var(--om-fg); border-bottom: 1px solid var(--om-track); min-height: {max(48, s["controlHeight"] + 2 * s["sm"])}px; padding: {s["xxs"]}px {s["sm"]}px; border-radius: {R}px {R}px 0 0; }}
+headerbar.flat, headerbar:backdrop {{ background: {chrome_bg}; }}
+toolbarview > .top-bar, toolbarview > .bottom-bar, actionbar > revealer > box {{ background: {chrome_bg}; background-clip: border-box; }}
+toolbarview > .top-bar.raised {{ box-shadow: none; border-bottom: 1px solid var(--om-track); }}
+toolbarview > .bottom-bar.raised {{ box-shadow: none; border-top: 1px solid var(--om-track); }}
+frame, frame > border, .frame {{ border: 1px solid var(--om-normal-border); border-radius: {R}px; }}
+scrolledwindow, viewport, scrolledwindow.frame, list.boxed-list frame, list.boxed-list .frame, frame.flat, .frame.flat {{ border: none; border-radius: {R}px; }}
+undershoot.top, undershoot.bottom, undershoot.left, undershoot.right {{ background: none; }}
+.card {{ background: var(--om-normal-fill); color: var(--om-fg); border-radius: {R}px; {b_plain} }}
+.card:hover.activatable {{ background: var(--om-hover-fill); }}
+
+/* Floating surfaces: popups, menus, tooltips, dialogs, toasts, banners */
+popover > contents, popover.background > contents {{ background: var(--om-popup-bg); color: var(--om-popup-fg); border-radius: {R}px; padding: {s["hairline"]}px; {b_popup_thin} }}
+popover.menu > contents {{ padding: {s["hairline"]}px; }}
+popover > arrow, popover.background > arrow, popover.menu > arrow {{ background: transparent; border: none; border-image: none; min-height: 0; min-width: 0; margin: 0; padding: 0; }}
+tooltip, tooltip.background {{ background: var(--om-tooltip-bg); color: var(--om-tooltip-fg); border-radius: {R}px; padding: {s["controlPaddingY"]}px {s["controlPaddingX"]}px; font-size: {f["bodySmall"]}px; {b_tip} }}
+tooltip > box {{ padding: 0; }}
+toast {{ background: var(--om-popup-bg); color: var(--om-popup-fg); border-radius: {R}px; {b_popup_thin} }}
+floating-sheet > dimming {{ background: var(--om-scrim); }}
+dialog.alert > sheet, dialog sheet, floating-sheet > sheet.background, sheet, sheet.background, window.messagedialog, dialog.floating > sheet, window.dialog.message {{ background: var(--om-bg); border-radius: {R}px; {b_dialog} }}
+dialog.alert .message-area .heading, window.messagedialog .title {{ font-size: {f["title"]}px; font-weight: bold; }}
+dialog.alert .response-area > button, window.messagedialog .dialog-action-area > button {{ border-radius: 0; font-size: {f["caption"]}px; }}
+dialog.alert .response-area > button.suggested {{ background: var(--om-selected-fill); color: var(--om-selected-text); font-weight: bold; }}
+dialog.alert .response-area > button.destructive {{ background: transparent; color: var(--om-urgent); border-color: var(--om-urgent-border); }}
+dialog.alert .response-area > button.destructive:hover, dialog.alert .response-area > button.destructive:focus-visible {{ background: var(--om-urgent-fill); border-color: var(--om-urgent); }}
+banner > revealer > widget, infobar > revealer > box {{ background: var(--om-normal-fill); color: var(--om-fg); border: none; }}
+infobar > revealer > box {{ padding: {s["md"]}px {s["rowPaddingX"]}px; }}
+infobar.info > revealer > box {{ border-left: 2px solid var(--om-accent); }}
+infobar.warning > revealer > box {{ border-left: 2px solid var(--om-warning); }}
+infobar.error > revealer > box {{ border-left: 2px solid var(--om-urgent); }}
+
+/* Layer 2: Controls — omarchy-ui foreground glass */
+button {{ min-height: {btn_min_h}px; min-width: {btn_min_w}px; padding: {s["controlPaddingY"]}px {s["controlPaddingX"]}px; border-radius: {R}px; background: var(--om-normal-fill); color: var(--om-fg); font-weight: normal; {b_normal} }}
+button.flat, headerbar button:not(.suggested-action):not(.destructive-action), toolbarview > .bottom-bar button:not(.suggested-action):not(.destructive-action), .toolbar button, button.image-button.flat, actionbar button, searchbar button, popover button.flat, .linked.flat button, menubutton.flat > button, calendar > header > button {{ background: transparent; {b_none} }}
+button:hover, button:focus-visible, button.flat:hover, button.flat:focus-visible, headerbar button:not(.suggested-action):not(.destructive-action):hover, headerbar button:not(.suggested-action):not(.destructive-action):focus-visible, toolbarview > .bottom-bar button:not(.suggested-action):not(.destructive-action):hover, toolbarview > .bottom-bar button:not(.suggested-action):not(.destructive-action):focus-visible, .toolbar button:hover, actionbar button:hover, menubutton.flat > button:hover, calendar > header > button:hover {{ background: var(--om-hover-fill); {b_hover} }}
+button:checked, togglebutton:checked, button.flat:checked, headerbar button:not(.suggested-action):not(.destructive-action):checked, toolbarview > .bottom-bar button:not(.suggested-action):not(.destructive-action):checked, .toolbar button:checked, popover button.flat:checked, button.suggested-action, button.default {{ background: var(--om-selected-fill); color: var(--om-selected-text); font-weight: bold; {b_selected} }}
+button:checked:hover, button:checked:focus-visible, button.suggested-action:hover, button.suggested-action:focus-visible, headerbar button:not(.suggested-action):not(.destructive-action):checked:hover, headerbar button:not(.suggested-action):not(.destructive-action):checked:focus-visible, toolbarview > .bottom-bar button:not(.suggested-action):not(.destructive-action):checked:hover, toolbarview > .bottom-bar button:not(.suggested-action):not(.destructive-action):checked:focus-visible {{ background: var(--om-hover-fill); {b_hover} }}
+button:active, button:checked:active, button.flat:active, headerbar button:not(.suggested-action):not(.destructive-action):active, toolbarview > .bottom-bar button:not(.suggested-action):not(.destructive-action):active {{ background: var(--om-pressed); }}
+button:disabled {{ background: transparent; color: var(--om-faint); }}
+button.destructive-action {{ background: transparent; color: var(--om-urgent); border-style: solid; border-color: var(--om-urgent-border); border-image: none; }}
+button.destructive-action:hover, button.destructive-action:focus-visible {{ background: var(--om-urgent-fill); border-color: var(--om-urgent); }}
+button.circular, button.pill, menubutton.circular > button, menubutton.pill > button, menubutton.suggested-action, menubutton.opaque, menubutton.card > button {{ border-radius: {R}px; }}
+button.image-button {{ min-width: {btn_min_h}px; padding-left: {s["controlPaddingY"]}px; padding-right: {s["controlPaddingY"]}px; }}
+windowcontrols > button, windowcontrols > button.image-button {{ min-width: {s["controlHeight"] - 2 * int(reserve[0])}px; min-height: {s["controlHeight"] - 2 * int(reserve[0])}px; padding: 0; margin: 0 {s["xxs"]}px; border-radius: {r}px; }}
+windowcontrols > button > image {{ background: none; padding: 0; border-radius: 0; }}
+.linked > button, .linked > button:first-child, .linked > button:last-child, .linked > entry, .linked > entry:first-child, .linked > entry:last-child, .linked > spinbutton, .linked > spinbutton:first-child, .linked > spinbutton:last-child, .linked > menubutton > button, .linked > dropdown > button {{ border-radius: {R}px; }}
+.linked:not(.vertical) > button:not(:first-child):not(.combo), .linked:not(.vertical) > menubutton:not(:first-child) > button {{ margin-left: {s["md"]}px; }}
+splitbutton, toggle-group, toggle-group > toggle, toggle-group.round, toggle-group.round toggle {{ border-radius: {R}px; }}
+toggle-group.flat {{ background: transparent; box-shadow: none; }}
+splitbutton > button, splitbutton > button:hover, splitbutton > button:focus-visible, splitbutton > button:checked, splitbutton > button:active, splitbutton > button:disabled {{ border-right-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }}
+splitbutton > menubutton > button {{ border-top-left-radius: 0; border-bottom-left-radius: 0; }}
+splitbutton > separator {{ min-width: 0; background: transparent; }}
+colorswatch, colorswatch > overlay, colorswatch.top, colorswatch.top > overlay, colorswatch.bottom, colorswatch.bottom > overlay, colorswatch.left, colorswatch.right, colorswatch#add-color-button > overlay, button.color > colorswatch:only-child, button.color > colorswatch:only-child > overlay {{ border-radius: {r}px; }}
+menubutton > button > box > arrow, dropdown arrow, combobox arrow, expander-widget > title > expander {{ color: var(--om-fg-darker-12); }}
+
+/* Inputs: bordered at rest */
+entry, spinbutton, passwordentry, searchentry, .entry {{ min-height: {entry_h}px; padding: 0 {s["controlPaddingX"]}px; border-radius: {R}px; background: var(--om-normal-fill); color: var(--om-fg); caret-color: var(--om-fg); {b_normal} }}
+entry:hover, spinbutton:hover, searchentry:hover, passwordentry:hover, .entry:hover {{ background: var(--om-hover-fill); {b_hover} }}
+entry:focus-within, spinbutton:focus-within, searchentry:focus-within, passwordentry:focus-within, .entry:focus-within {{ background: var(--om-focus-fill); {b_focus} }}
+entry:disabled, spinbutton:disabled {{ color: var(--om-faint); }}
+text > placeholder, entry > text > placeholder, entry placeholder {{ color: var(--om-faint); opacity: 1; }}
+entry image, searchentry image {{ color: var(--om-dim); }}
+entry button, passwordentry button, searchentry button, row.entry button,
+entry button:hover, entry button:focus-visible, entry button:active, entry button:disabled,
+passwordentry button:hover, passwordentry button:focus-visible, passwordentry button:active, passwordentry button:disabled,
+searchentry button:hover, searchentry button:focus-visible, searchentry button:active, searchentry button:disabled,
+row.entry button:hover, row.entry button:focus-visible, row.entry button:active, row.entry button:disabled {{ border: none; border-image: none; background: transparent; min-height: 0; padding: 0 {s["sm"]}px; }}
+entry button:hover, passwordentry button:hover, searchentry button:hover, row.entry button:hover {{ background: var(--om-hover-fill); }}
+entry button:active, passwordentry button:active, searchentry button:active, row.entry button:active {{ background: var(--om-pressed); }}
+spinbutton {{ padding: 0; }}
+spinbutton > text {{ padding: 0 {s["controlPaddingX"]}px; border: none; background: transparent; }}
+spinbutton > button, spinbutton > button.image-button, spinbutton > button:hover, spinbutton > button:focus-visible, spinbutton > button:active, spinbutton > button:checked, spinbutton > button:disabled, spinbutton > button.image-button:hover, spinbutton > button.image-button:focus-visible, spinbutton > button.image-button:active, spinbutton > button.image-button:checked, spinbutton > button.image-button:disabled {{ border: none; border-image: none; background: transparent; min-width: {s["controlHeight"] - 2 * nb - 2}px; min-height: 0; padding: 0; border-radius: {r}px; margin: {nb}px; }}
+spinbutton > button:hover, spinbutton > button.image-button:hover {{ background: var(--om-hover-fill); }}
+spinbutton > button:active, spinbutton > button.image-button:active {{ background: var(--om-pressed); }}
+combobox, combobox > box.linked {{ border: none; background: transparent; }}
+combobox > box.linked:not(.vertical) > button.combo:not(:first-child), combobox > .linked:not(.vertical) > button.combo:not(:first-child) {{ margin-left: 0; }}
+combobox > box.linked > entry:not(:only-child), combobox > .linked > entry:not(:only-child) {{ border-top-right-radius: 0; border-bottom-right-radius: 0; }}
+combobox > box.linked > entry:focus-within + button.combo, combobox > .linked > entry:focus-within + button.combo {{ background: var(--om-focus-fill); {b_focus} }}
+combobox > box.linked > entry + button.combo, combobox > box.linked > entry + button.combo:hover, combobox > box.linked > entry + button.combo:focus-visible, combobox > box.linked > entry + button.combo:checked, combobox > box.linked > entry + button.combo:active, combobox > box.linked > entry + button.combo:disabled,
+combobox > box.linked > entry:focus-within + button.combo, combobox > box.linked > entry:focus-within + button.combo:hover, combobox > box.linked > entry:focus-within + button.combo:focus-visible, combobox > box.linked > entry:focus-within + button.combo:checked, combobox > box.linked > entry:focus-within + button.combo:active,
+combobox > .linked > entry + button.combo, combobox > .linked > entry + button.combo:hover, combobox > .linked > entry + button.combo:focus-visible, combobox > .linked > entry + button.combo:checked, combobox > .linked > entry + button.combo:active, combobox > .linked > entry + button.combo:disabled,
+combobox > .linked > entry:focus-within + button.combo, combobox > .linked > entry:focus-within + button.combo:hover, combobox > .linked > entry:focus-within + button.combo:focus-visible, combobox > .linked > entry:focus-within + button.combo:checked, combobox > .linked > entry:focus-within + button.combo:active {{ border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }}
+textview, textview > text {{ background: transparent; color: var(--om-fg); caret-color: var(--om-fg); }}
+textview.view, .frame > textview {{ background: var(--om-normal-fill); border-radius: {R}px; {b_normal} padding: {s["controlPaddingY"]}px {s["controlPaddingX"]}px; }}
+textview.view:focus-within, textview.view:focus, .frame > textview:focus-within, .frame > textview:focus {{ background: var(--om-focus-fill); {b_focus} }}
+frame textview.view, frame textview.view:focus-within, frame textview.view:focus,
+list.boxed-list textview.view, list.boxed-list textview.view:focus-within, list.boxed-list textview.view:focus,
+.card textview.view, .card textview.view:focus-within, .card textview.view:focus {{ border: none; border-image: none; border-radius: 0; }}
+
+/* Switch, Check, Radio */
+switch {{ min-width: {track_w - 2 * nb}px; min-height: {track_h - 2 * nb}px; padding: 0; border-radius: {sw_r}px; background: var(--om-normal-fill); border: {nb}px solid var(--om-normal-border); border-image: none; }}
+switch:checked {{ background: var(--om-selected-fill); border-color: {sel_border_css}; }}
+switch > slider {{ min-width: {knob}px; min-height: {knob}px; margin: {max(0, knob_inset - nb)}px; border-radius: {knob_r}px; background: var(--om-knob-off); border: none; }}
+switch:checked > slider {{ background: var(--om-selected-text); }}
+switch > image {{ color: transparent; }}
+switch:hover, switch:focus-visible {{ outline: 1px solid var(--om-hover-border); outline-offset: {sw_ring_offset}px; }}
+switch:disabled {{ opacity: 0.5; }}
+
+check, radio {{ min-width: {box - 2 * nb}px; min-height: {box - 2 * nb}px; margin: 0 {s["rowGap"]}px 0 0; padding: 0; background: var(--om-normal-fill); color: var(--om-accent); -gtk-icon-size: {int(round(box * 0.85))}px; border: {nb}px solid var(--om-normal-border); border-image: none; border-radius: {r}px; }}
+radio {{ border-radius: 50%; }}
+check:checked, radio:checked, check:indeterminate {{ background: var(--om-selected-fill); border-color: {chk_border_css}; color: var(--om-accent); }}
+check:hover, radio:hover, checkbutton:hover check, checkbutton:hover radio, checkbutton:focus-visible check, checkbutton:focus-visible radio {{ background: var(--om-hover-fill); border-color: var(--om-hover-border); }}
+check:disabled, radio:disabled {{ background: transparent; color: var(--om-faint); border-color: var(--om-track); }}
+checkbutton {{ padding: 0; border-radius: {r}px; }}
+checkbutton > label {{ margin-left: 0; }}
+
+/* Scale, ProgressBar, Scrollbar */
+scale {{ padding: {m["scale_pad_y"]}px {slider_knob // 2}px; min-height: {slider_track}px; }}
+scale > trough {{ min-height: {slider_track}px; min-width: {slider_track}px; border-radius: {slider_track // 2}px; background: var(--om-selected-fill); border: none; }}
+scale > trough > highlight {{ background: var(--om-fg); border-radius: {slider_track // 2}px; border: none; margin: 0; min-height: {slider_track}px; }}
+scale > trough > fill {{ background: transparent; }}
+scale > trough > slider {{ min-width: {slider_knob - 2 * ring}px; min-height: {slider_knob - 2 * ring}px; margin: -{(slider_knob - slider_track) // 2}px; border-radius: 50%; background: var(--om-fg); border: {ring}px solid var(--om-popup-bg); }}
+scale > marks > mark > indicator {{ background: var(--om-popup-bg); min-width: {m["mark_w"]}px; min-height: {m["mark_h"]}px; }}
+scale value {{ color: var(--om-dim); font-size: {f["bodySmall"]}px; }}
+
+progressbar > trough, levelbar > trough {{ min-height: {s["meterThickness"]}px; border-radius: {meter_r}px; background: var(--om-track); border: none; padding: 0; }}
+progressbar > trough > progress, progressbar > trough > progress.left, progressbar > trough > progress.right, progressbar > trough > progress.top, progressbar > trough > progress.bottom {{ min-height: {s["meterThickness"]}px; border-radius: {meter_r}px; background: var(--om-accent); border: none; margin: 0; }}
+levelbar > trough > block {{ border: none; border-radius: {meter_r}px; }}
+levelbar > trough > block.filled {{ background: var(--om-fg); border-radius: {meter_r}px; }}
+levelbar > trough > block.empty {{ background: transparent; }}
+levelbar > trough > block.low {{ background: var(--om-warning); }}
+levelbar > trough > block.high, levelbar > trough > block.full {{ background: var(--om-success); }}
+progressbar > text {{ color: var(--om-dim); font-size: {f["caption"]}px; }}
+
+scrollbar {{ background: transparent; border: none; }}
+scrollbar > range > trough {{ background: var(--om-track); border-radius: {r}px; min-width: {s["scrollbarThickness"]}px; min-height: {s["scrollbarThickness"]}px; }}
+scrollbar > range > trough > slider {{ background: var(--om-normal-border); border-radius: {r}px; min-width: {s["scrollbarThickness"]}px; min-height: {s["scrollbarThickness"]}px; margin: 0; border: none; }}
+scrollbar.vertical > range > trough > slider {{ min-height: {m["space_24"]}px; }}
+scrollbar.horizontal > range > trough > slider {{ min-width: {m["space_24"]}px; }}
+scrollbar > range > trough > slider:hover, scrollbar > range > trough > slider:active {{ background: var(--om-dim); }}
+scrollbar.overlay-indicator:not(.hovering) > range > trough {{ background: transparent; }}
+scrollbar.overlay-indicator.vertical:not(.hovering) > range > trough > slider {{ min-width: {max(2, s["scrollbarThickness"] // 2)}px; }}
+scrollbar.overlay-indicator.horizontal:not(.hovering) > range > trough > slider {{ min-height: {max(2, s["scrollbarThickness"] // 2)}px; }}
+
+/* Layer 3: Lists, Menus, Tabs, Sidebars, Calendar */
+list, listview, columnview, gridview, treeview {{ background: transparent; color: var(--om-fg); border: none; }}
+list.boxed-list, listview.boxed-list, list.content, list.boxed-list-separate > row {{ background: var(--om-normal-fill); color: var(--om-fg); border-radius: {R}px; {b_plain} }}
+list > row, listview > row, gridview > child, columnview > listview > row, flowbox > flowboxchild {{ border-radius: {R}px; padding: 0; min-height: {s["popupRowHeight"]}px; background: transparent; border: none; }}
+list.boxed-list > row, list.boxed-list > row:first-child, list.boxed-list > row:last-child, list.boxed-list > row:only-child, list.content > row, list.content > row:first-child, list.content > row:last-child, list.content > row:only-child {{ border-radius: 0; border-bottom: 1px solid var(--om-track); padding: {s["md"]}px {s["rowPaddingX"]}px; }}
+list.boxed-list > row:last-child, list.content > row:last-child {{ border-bottom: none; }}
+list.boxed-list > row.entry, list.content > row.entry {{ margin: {s["xxs"]}px 0; {b_none} }}
+list.boxed-list > row.entry:hover, list.content > row.entry:hover {{ {b_hover} }}
+list.boxed-list > row.entry:focus-within, list.content > row.entry:focus-within {{ {b_focus} }}
+list > row:hover, listview > row:hover, gridview > child:hover, flowbox > flowboxchild:hover, list > row:focus-visible, listview > row:focus-visible, gridview > child:focus-visible, flowbox > flowboxchild:focus-visible {{ background: var(--om-hover-fill); }}
+list > row:selected, listview > row:selected, gridview > child:selected, flowbox > flowboxchild:selected, columnview > listview > row:selected {{ background: var(--om-selected-fill); color: var(--om-selected-text); }}
+list > row:active, listview > row:active, flowbox > flowboxchild:active {{ background: var(--om-pressed); }}
+row.expander list.nested {{ background: transparent; }}
+row.expander list.nested > row {{ border: none; }}
+row .title, row label.title {{ font-weight: normal; font-size: {f["body"]}px; }}
+row.property .subtitle {{ color: var(--om-fg); }}
+row.property .title {{ color: var(--om-dim); }}
+preferencesgroup > box > label.heading, .preferences-group-title, stacksidebar row label {{ font-size: {f["caption"]}px; }}
+preferencesgroup .header label.heading, preferencesgroup .header .heading, preferencesgroup > box > box > label.heading {{ color: var(--om-dim); font-weight: bold; font-size: {f["caption"]}px; }}
+columnview > header > button {{ background: transparent; border: none; border-image: none; color: var(--om-dim); font-weight: bold; font-size: {f["caption"]}px; border-bottom: 1px solid var(--om-track); }}
+columnview > header > button:hover {{ background: var(--om-hover-fill); color: var(--om-fg); }}
+
+popover.menu modelbutton, popover.menu menuitem, popover modelbutton {{ min-height: {s["popupRowHeight"]}px; padding: 0 {s["controlPaddingX"]}px; border-radius: {R}px; color: var(--om-popup-fg); background: transparent; }}
+popover.menu modelbutton:hover, popover.menu modelbutton:selected, popover.menu modelbutton:focus-visible, popover modelbutton:hover, popover.menu menuitem:hover {{ background: var(--om-hover-fill); color: var(--om-hover-text); }}
+popover.menu modelbutton:active {{ background: var(--om-pressed); }}
+popover.menu check, popover.menu radio {{ background: transparent; border: none; border-image: none; color: var(--om-accent); }}
+popover.menu separator {{ margin: {s["xxs"]}px 0; }}
+popover.menu accelerator, modelbutton accelerator {{ color: var(--om-dim); }}
+dropdown > popover listview > row, combobox popover row {{ min-height: {s["popupRowHeight"]}px; padding: 0 {s["controlPaddingX"]}px; border-radius: {R}px; }}
+dropdown > popover listview > row:selected {{ background: transparent; color: var(--om-popup-fg); }}
+dropdown > popover listview > row:hover, dropdown > popover listview > row:focus-visible {{ background: var(--om-hover-fill); }}
+dropdown > button, combobox > button, combobox > box > button.combo {{ min-height: {max(0, entry_h - 2 * int(reserve[0]))}px; padding: 0 {s["controlGap"]}px 0 {s["controlPaddingX"]}px; }}
+dropdown:disabled arrow, combobox:disabled arrow {{ color: var(--om-faint); }}
+dropdown > popover check, dropdown > popover row image {{ color: var(--om-accent); }}
+
+notebook, notebook.frame, notebook > header, notebook > stack {{ background: transparent; border: none; padding: 0; }}
+notebook > header.top {{ border-bottom: 1px solid var(--om-track); }}
+notebook > header.bottom {{ border-top: 1px solid var(--om-track); }}
+notebook > header.left {{ border-right: 1px solid var(--om-track); }}
+notebook > header.right {{ border-left: 1px solid var(--om-track); }}
+notebook > header > tabs {{ margin: 0; padding: 0; }}
+notebook > header > tabs > tab, stackswitcher > button, stackswitcher > button:active, stackswitcher > button:disabled, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action), headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):active, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):disabled, viewswitcher button, viewswitcher button:active, viewswitcher button:disabled, headerbar viewswitcher button:not(.suggested-action):not(.destructive-action), headerbar viewswitcher button:not(.suggested-action):not(.destructive-action):active, headerbar viewswitcher button:not(.suggested-action):not(.destructive-action):disabled, inline-view-switcher > toggle-group > toggle, inline-view-switcher > toggle-group > toggle:active, inline-view-switcher > toggle-group > toggle:disabled, toggle-group.flat > toggle, toggle-group.flat > toggle:active, toggle-group.flat > toggle:disabled, tabbar tab {{ padding: {s["controlPaddingY"]}px {s["controlPaddingX"]}px; margin: 0 {s["xxs"]}px 0 0; border-radius: {r}px; background: transparent; color: var(--om-dim); border: none; border-image: none; box-shadow: none; outline: none; min-height: 0; }}
+notebook > header > tabs > tab:hover, stackswitcher > button:hover, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):hover, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):focus-visible, viewswitcher button:hover, headerbar viewswitcher button:not(.suggested-action):not(.destructive-action):hover, headerbar viewswitcher button:not(.suggested-action):not(.destructive-action):focus-visible, inline-view-switcher > toggle-group > toggle:hover, inline-view-switcher > toggle-group > toggle:focus-visible, toggle-group.flat > toggle:hover, toggle-group.flat > toggle:focus-visible, tabbar tab:hover {{ background: var(--om-hover-fill); color: var(--om-fg); border: none; border-image: none; box-shadow: none; outline: none; }}
+notebook > header > tabs > tab:checked, stackswitcher > button:checked, stackswitcher > button.toggle:checked, stackswitcher > button:checked:hover, stackswitcher > button:checked:focus-visible, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):checked, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):checked:hover, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):checked:focus-visible, viewswitcher button:checked, viewswitcher button.flat:checked, viewswitcher button:checked:hover, viewswitcher button:checked:focus-visible, headerbar viewswitcher button:not(.suggested-action):not(.destructive-action):checked, headerbar viewswitcher button:not(.suggested-action):not(.destructive-action):checked:hover, headerbar viewswitcher button:not(.suggested-action):not(.destructive-action):checked:focus-visible, toolbarview > .bottom-bar viewswitcher button:not(.suggested-action):not(.destructive-action):checked, toolbarview > .bottom-bar viewswitcher button:not(.suggested-action):not(.destructive-action):checked:hover, toolbarview > .bottom-bar viewswitcher button:not(.suggested-action):not(.destructive-action):checked:focus-visible, inline-view-switcher > toggle-group > toggle:checked, inline-view-switcher > toggle-group > toggle:checked:hover, inline-view-switcher > toggle-group > toggle:checked:focus-visible, toggle-group.flat > toggle:checked, toggle-group.flat > toggle:checked:hover, toggle-group.flat > toggle:checked:focus-visible, tabbar tab:selected {{ color: var(--om-selected-text); font-weight: bold; background: transparent; border: none; border-image: none; outline: none; box-shadow: inset 0 -{s["xxs"]}px var(--om-accent); }}
+
+.navigation-sidebar > row, stacksidebar row, placessidebar row {{ min-height: {s["popupRowHeight"]}px; padding: 0 {s["controlPaddingX"]}px; border-radius: {R}px; }}
+.navigation-sidebar > child, .navigation-sidebar > flowboxchild {{ border-radius: {R}px; }}
+.navigation-sidebar > row:selected, .navigation-sidebar > row:selected .title, .navigation-sidebar > row:selected label, stacksidebar row:selected, stacksidebar row:selected label, placessidebar row:selected, placessidebar row:selected label {{ background: var(--om-selected-fill); color: var(--om-selected-text); font-weight: bold; }}
+.navigation-sidebar > row:selected .title, .navigation-sidebar > row:selected label, stacksidebar row:selected label, placessidebar row:selected label {{ background: transparent; }}
+
+calendar {{ color: var(--om-fg); border: 1px solid var(--om-normal-border); border-radius: {R}px; }}
+calendar > header {{ border: none; }}
+calendar > grid > label {{ border-radius: {r}px; }}
+calendar > grid > label.today {{ color: var(--om-accent); font-weight: bold; box-shadow: none; }}
+calendar > grid > label:selected {{ background: var(--om-selected-fill); color: var(--om-selected-text); border-radius: {r}px; }}
+spinner {{ color: var(--om-fg); }}
+statuspage > scrolledwindow > viewport > box > clamp > box > .title {{ font-size: {f["heading"]}px; }}
+statuspage .description {{ color: var(--om-dim); }}
+avatar {{ background: var(--om-selected-fill); color: var(--om-fg); border-radius: {R}px; }}
+label.osd, .osd, button.osd, .toolbar.osd, video image.osd, searchbar > revealer > box .close {{ background: var(--om-popup-bg); color: var(--om-popup-fg); border-radius: {R}px; }}
+checkbutton.grouped, checkbutton.selection-mode, checkbutton.selection-mode check, checkbutton.selection-mode radio, shortcut-label, shortcut-label .keycap, tabbar tab button.image-button, dnd tab, dnd tab button.image-button, tabthumbnail, tabthumbnail .card picture, tabthumbnail button, tabthumbnail button > image, view-switcher-sidebar .indicator, indicatorbin > indicator, indicatorbin > mask, .view:selected, .view:selected:focus, textview > text:selected, iconview:selected, window.about .main-page .app-version, dialog.about .main-page .app-version {{ border-radius: {r}px; }}
+menubar > item:hover, menubar > item:selected {{ background: var(--om-hover-fill); border-radius: {R}px; }}
+
+/* libomarchy-gtk-1 kit widget guards (prevent PRIORITY_USER rules from clobbering Omarchy* widgets) */
+omarchy-text-field > text, omarchy-number-field text, omarchy-text-area textview, omarchy-text-area textview > text, omarchy-password-field > text, omarchy-search-field > text {{ background: transparent; color: var(--om-fg); caret-color: var(--om-fg); font-size: {f["body"]}px; padding: 0; border: none; border-image: none; min-height: 0; }}
+omarchy-text-field > text > placeholder, omarchy-password-field > text > placeholder, omarchy-search-field > text > placeholder, omarchy-text-area placeholder {{ color: var(--om-faint); }}
+omarchy-text-field selection, omarchy-number-field selection, omarchy-text-area selection, omarchy-password-field selection, omarchy-search-field selection {{ background-color: var(--om-selection); color: var(--om-fg); }}
+omarchy-number-field text {{ color: var(--om-fg); }}
+omarchy-popup, popover.omarchy-popup > contents {{ background: transparent; border: none; border-image: none; padding: 0; border-radius: 0; }}
+popover.omarchy-popup {{ background: transparent; }}
+popover.omarchy-popup > arrow {{ background: transparent; border: none; border-image: none; min-height: 0; min-width: 0; }}
+"""
+
+
+def _border_decl_gtk3(b: dict, reserve: list[float] | None, allow_gradient: bool = True) -> str:
+    bw = [float(x) for x in b.get("widths", [0, 0, 0, 0])]
+    w = [max(reserve[i], bw[i]) if reserve else bw[i] for i in range(4)]
+    out = f"border-style: solid; border-width: {w[0]:g}px {w[1]:g}px {w[2]:g}px {w[3]:g}px; "
+    if border_is_none(b):
+        return out + "border-color: transparent; border-image: none;"
+    col_css = rgba_css(parse_hex_rgba(b["color"]))
+    grad = b.get("gradient")
+    if allow_gradient and grad and len(grad.get("colors", [])) > 1:
+        stops = ", ".join(rgba_css(parse_hex_rgba(c)) for c in grad["colors"])
+        out += f"border-color: {col_css}; border-image: linear-gradient({grad['angle'] + 90:g}deg, {stops}) 1; "
+        if reserve:
+            out += f"border-width: {bw[0]:g}px {bw[1]:g}px {bw[2]:g}px {bw[3]:g}px;"
+        return out
+    if reserve and any(bw[i] < w[i] for i in range(4)):
+        cols = [col_css if bw[i] > 0 else "transparent" for i in range(4)]
+        return out + f"border-color: {cols[0]} {cols[1]} {cols[2]} {cols[3]}; border-image: none;"
+    return out + f"border-color: {col_css}; border-image: none;"
+
+
+def generate_libreoffice_css(state: dict) -> str:
+    """GTK 3 add-on for the LibreOffice `gtk3` VCL plugin (loaded after omarchy.css).
+
+    Only covers widgets the LibreOffice .ui files use that the generic GTK 3 rules
+    miss: bare `toolbutton` (notebookbar's sfxlo-NotebookbarToolBox is not a
+    `toolbar` node), GtkMenuToolButton split buttons, treeview column headers,
+    dialog button boxes and toolbar combo/entry/spin height.
+    """
+    tk = state["tokens"]
+    ctrl = tk["controls"]
+    pal = tk["palette"]
+    roles = tk["roles"]
+    s = tk["spacing"]
+    R = max(0, int(tk["radius"]))
+    reserve = border_reserve([ctrl["normal"]["border"], ctrl["hover"]["border"], ctrl["focus"]["border"], ctrl["selected"]["border"]])
+    allow = R == 0
+    b_none = _border_decl_gtk3({"color": "#00000000", "widths": [0, 0, 0, 0], "gradient": None}, reserve, allow_gradient=False)
+    b_normal = _border_decl_gtk3(ctrl["normal"]["border"], reserve, allow_gradient=allow)
+    b_hover = _border_decl_gtk3(ctrl["hover"]["border"], reserve, allow_gradient=allow)
+    b_popup_thin = _border_decl_gtk3(ctrl["normal"]["border"], None, allow_gradient=allow)
+    nb_col = rgba_css(parse_hex_rgba(ctrl["normal"]["border"]["color"]))
+    hb_col = rgba_css(parse_hex_rgba(ctrl["hover"]["border"]["color"]))
+    fb_col = rgba_css(parse_hex_rgba(ctrl["focus"]["border"]["color"]))
+    c = lambda v: rgba_css(parse_hex_rgba(v))
+    fg_c = parse_hex_rgba(pal["foreground"])
+    fg, bg = rgba_css(fg_c), c(pal["background"])
+    faint, track = c(roles["textFaint"]), c(roles["track"])
+    chevron = rgba_css(darker_color(fg_c, 1.2))
+    normal_fill = c(ctrl["normal"]["fill"])
+    hover_fill, focus_fill = c(ctrl["hover"]["fill"]), c(ctrl["focus"]["fill"])
+    selected_fill, pressed = c(ctrl["selected"]["fill"]), c(ctrl["pressed"]["fill"])
+    popup_bg, popup_fg = c(tk["surfaces"]["popups"]["background"]), c(tk["surfaces"]["popups"]["text"])
+    ctl_h = s["controlHeight"]
+    inner_h = max(0, ctl_h - 2 * int(reserve[0]))
+    gap = s["controlGap"]
+    tb_btn = "toolbutton > button, toolbutton > button.flat, toolbutton > box > button, toolbutton > box > button.toggle"
+    def states(suffix: str) -> str:
+        return ", ".join(f"{sel}{suffix}" for sel in [x.strip() for x in tb_btn.split(",")])
+    return f"""/* Omarchy GTK3 add-on for LibreOffice (SAL_USE_VCLPLUGIN=gtk3). Generated by omarchy-gtk-apply. */
+{states("")} {{ background-image: none; background-color: transparent; color: {fg}; {b_none} border-radius: {R}px; box-shadow: none; text-shadow: none; padding: 0 {s["xs"]}px; margin: 0; min-height: {inner_h}px; min-width: {inner_h}px; }}
+{states(":hover")} {{ background-image: none; background-color: {hover_fill}; {b_hover} }}
+{states(":focus")} {{ background-image: none; background-color: {focus_fill}; {b_hover} }}
+{states(":checked")}, {states(":checked:hover")}, {states(":checked:focus")} {{ background-image: none; background-color: {selected_fill}; {b_hover} }}
+{states(":active")}, {states(":checked:active")} {{ background-image: none; background-color: {pressed}; }}
+{states(":disabled")} {{ background-image: none; background-color: transparent; color: {faint}; {b_none} }}
+toolbutton.overflow-button > button {{ min-width: 0; }}
+toolbutton > box > button.toggle:not(:only-child) {{ padding: 0 {s["xxs"]}px; min-width: 0; }}
+toolbutton > box > button:not(.toggle):not(:only-child) {{ border-top-right-radius: 0; border-bottom-right-radius: 0; }}
+toolbutton > box > button.toggle:not(:only-child) {{ border-top-left-radius: 0; border-bottom-left-radius: 0; }}
+toolbutton arrow, toolbutton > box > button.toggle arrow {{ color: {fg}; }}
+toolbutton:disabled arrow, toolbutton:disabled label, toolbutton:disabled image {{ color: {faint}; }}
+toolbutton image, toolbutton > button > box > image, toolbutton > button > image {{ color: {fg}; -gtk-icon-effect: none; -gtk-icon-shadow: none; }}
+toolbutton:disabled image {{ -gtk-icon-effect: dim; }}
+toolbar combobox, toolbar box#combobox, toolbar > entry, toolbar spinbutton {{ min-height: {inner_h}px; margin: 0 {s["xxs"]}px; }}
+treeview.view header button, treeview header button {{ background-image: none; background-color: {bg}; color: {fg}; font-weight: normal; border-radius: 0; box-shadow: none; text-shadow: none; padding: 0 {gap}px; min-height: {inner_h}px; border-style: solid; border-color: {track}; border-width: 0 0 1px 0; border-image: none; }}
+treeview.view header button:hover, treeview header button:hover {{ background-image: none; background-color: {hover_fill}; }}
+treeview.view header button:active, treeview header button:checked {{ background-image: none; background-color: {pressed}; }}
+treeview.view header button:disabled {{ color: {faint}; }}
+treeview.view header button:not(:last-child) {{ border-right-width: 1px; }}
+dialog buttonbox, dialog .dialog-action-area {{ padding: {s["controlGap"]}px {s["controlPaddingX"]}px; }}
+dialog buttonbox > button, dialog buttonbox button.text-button {{ margin: 0 {s["xxs"]}px; }}
+menu menuitem image, menu menuitem > box > image {{ margin-right: {gap}px; color: {fg}; }}
+menu menuitem:disabled image {{ color: {faint}; }}
+expander title > arrow, expander arrow {{ color: {faint}; }}
+box#combobox, box#combobox.linked {{ border: none; background: transparent; }}
+box#combobox image#arrow, box#combobox button.combo image {{ color: {chevron}; }}
+box#combobox button.combo:disabled image {{ color: {faint}; }}
+box#combobox > entry, box#combobox > entry:hover, box#combobox > entry:focus, box#combobox > entry:disabled {{ box-shadow: none; outline: none; }}
+box#combobox button.combo {{ background-image: none; background-color: {normal_fill}; {b_normal} box-shadow: none; outline: none; padding: 0 {gap}px 0 {s["controlPaddingX"]}px; min-height: {inner_h}px; }}
+box#combobox button.combo:hover {{ background-image: none; background-color: {hover_fill}; border-color: {nb_col}; }}
+box#combobox button.combo:focus {{ background-image: none; background-color: {focus_fill}; border-color: {nb_col}; }}
+box#combobox button.combo:checked, box#combobox button.combo:checked:hover, box#combobox button.combo:checked:focus {{ background-image: none; background-color: {selected_fill}; border-color: {nb_col}; }}
+box#combobox button.combo:active, box#combobox button.combo:checked:active {{ background-image: none; background-color: {pressed}; border-color: {nb_col}; }}
+box#combobox button.combo:disabled {{ background-image: none; background-color: transparent; color: {faint}; border-color: {nb_col}; }}
+box#combobox.linked:not(.vertical) > button:not(:first-child), box#combobox:not(.vertical) > button:not(:first-child) {{ margin-left: 0; }}
+box#combobox > entry {{ margin: 0; border-right-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }}
+box#combobox > entry:not(:only-child) + button.combo {{ border-top-left-radius: 0; border-bottom-left-radius: 0; }}
+box#combobox > entry:hover + button.combo, box#combobox > entry:hover + button.combo:hover {{ background-color: {hover_fill}; border-color: {hb_col}; }}
+box#combobox > entry:focus + button.combo, box#combobox > entry:focus + button.combo:hover, box#combobox > entry:focus + button.combo:focus, box#combobox > entry:focus + button.combo:active {{ background-color: {focus_fill}; border-color: {fb_col}; }}
+box#combobox > entry:focus + button.combo:checked, box#combobox > entry:focus + button.combo:checked:hover, box#combobox > entry:focus + button.combo:checked:active {{ background-color: {selected_fill}; border-color: {fb_col}; }}
+window#gtk-combobox-popup-window {{ background-color: {popup_bg}; color: {popup_fg}; {b_popup_thin} border-radius: {R}px; padding: {s["hairline"]}px; }}
+window#gtk-combobox-popup-window scrolledwindow, window#gtk-combobox-popup-window treeview.view {{ background-color: {popup_bg}; color: {popup_fg}; border: none; }}
+"""
+
+
+def generate_xdg_portal_css(state: dict) -> str:
+    """GTK 3 add-on for xdg-desktop-portal-gtk / GtkFileChooser (loaded after omarchy.css)."""
+    tk = state["tokens"]
+    pal = tk["palette"]
+    roles = tk["roles"]
+    ctrl = tk["controls"]
+    s = tk["spacing"]
+    R = max(0, int(tk["radius"]))
+    reserve = border_reserve([ctrl["normal"]["border"], ctrl["hover"]["border"], ctrl["focus"]["border"], ctrl["selected"]["border"]])
+    b_normal = _border_decl_gtk3(ctrl["normal"]["border"], reserve, allow_gradient=(R == 0))
+    fg_c = parse_hex_rgba(pal["foreground"])
+    bg_c = parse_hex_rgba(pal["background"])
+    ac_c = parse_hex_rgba(pal["accent"])
+    fg, bg, accent = rgba_css(fg_c), rgba_css(bg_c), rgba_css(ac_c)
+    dim = rgba_css(parse_hex_rgba(roles["textDim"]))
+    faint, track = rgba_css(parse_hex_rgba(roles["textFaint"])), rgba_css(parse_hex_rgba(roles["track"]))
+    normal_fill = rgba_css(parse_hex_rgba(ctrl["normal"]["fill"]))
+    hover_fill = rgba_css(parse_hex_rgba(ctrl["hover"]["fill"]))
+    accent_fill = rgba_css(with_alpha(ac_c, 0.18))
+    accent_hover = rgba_css(mix_color(ac_c, fg_c, 0.15))
+    row_h = s["popupRowHeight"] + 4
+    cap_px = tk["font"]["caption"]
+    return f"""/* Omarchy GTK3 add-on for xdg-desktop-portal-gtk (FileChooser). Generated by omarchy-gtk-apply. */
+dialog headerbar button.suggested-action, filechooser button.suggested-action {{ background-image: none; background-color: {accent}; color: {bg}; font-weight: bold; border-color: transparent; padding: 0 14px; }}
+dialog headerbar button.suggested-action:hover, dialog headerbar button.suggested-action:focus, filechooser button.suggested-action:hover, filechooser button.suggested-action:focus {{ background-image: none; background-color: {accent_hover}; color: {bg}; border-color: transparent; }}
+dialog headerbar button.suggested-action:disabled, filechooser button.suggested-action:disabled {{ background-image: none; background-color: transparent; color: {faint}; {b_normal} padding: 0 14px; }}
+dialog headerbar button.text-button:not(.suggested-action):not(.destructive-action) {{ background-color: {normal_fill}; border-color: transparent; padding: 0 14px; }}
+dialog headerbar button.text-button:not(.suggested-action):not(.destructive-action):hover, dialog headerbar button.text-button:not(.suggested-action):not(.destructive-action):focus {{ background-color: {hover_fill}; border-color: transparent; }}
+filechooser placessidebar {{ background-color: {bg}; border-right: 1px solid {track}; }}
+filechooser placessidebar > viewport > list {{ padding: {s["md"]}px 0; }}
+filechooser placessidebar row {{ min-height: {row_h}px; margin: 1px {s["md"]}px; padding: 0 {s["controlPaddingX"]}px; }}
+filechooser placessidebar row:hover, filechooser placessidebar row:focus {{ background-color: {hover_fill}; }}
+filechooser placessidebar row:selected, filechooser placessidebar row:selected:focus {{ background-color: {accent_fill}; color: {fg}; }}
+filechooser placessidebar row image {{ color: {dim}; margin-right: {s["md"]}px; }}
+filechooser placessidebar row:selected image {{ color: {fg}; }}
+filechooser placessidebar separator {{ margin: {s["md"]}px {s["controlPaddingX"]}px; background-color: {track}; }}
+filechooser treeview.view {{ min-height: {row_h}px; padding: 2px {s["controlGap"]}px; }}
+filechooser treeview.view:hover {{ background-color: {hover_fill}; }}
+filechooser treeview.view:selected, filechooser treeview.view:selected:focus {{ background-color: {accent_fill}; color: {accent}; }}
+filechooser treeview.view header button, filechooser treeview.view header button:hover {{ border: none; border-bottom: 1px solid {track}; background-color: {bg}; color: {faint}; font-size: {cap_px}px; font-weight: bold; padding: 4px {s["controlPaddingX"]}px; }}
+filechooser .path-bar button, filechooser .path-bar button:disabled {{ background-image: none; background-color: transparent; border-color: transparent; margin-left: 0; padding: 0 {s["md"]}px; color: {dim}; }}
+filechooser .path-bar button.slider-button {{ padding: 0 {s["xs"]}px; }}
+filechooser .path-bar button:hover, filechooser .path-bar button:focus {{ background-color: {hover_fill}; border-color: transparent; color: {fg}; }}
+filechooser .path-bar button:checked, filechooser .path-bar button:checked:hover {{ background-color: transparent; border-color: transparent; color: {fg}; font-weight: bold; }}
+filechooser searchbar > revealer > box {{ background-color: {bg}; border-bottom: 1px solid {track}; padding: {s["md"]}px {s["controlPaddingX"]}px; }}
+filechooser actionbar > revealer > box {{ background-color: {bg}; border-top: 1px solid {track}; padding: {s["md"]}px {s["controlPaddingX"]}px; }}
+"""
+
+
+def generate_gtk3_css(state: dict) -> str:
+    """Clean omarchy-ui GTK 3 CSS built from scratch by semantic layer."""
+    tk = state["tokens"]
+    pal = tk["palette"]
+    roles = tk["roles"]
+    ctrl = tk["controls"]
+    surf = tk["surfaces"]
+    f = tk["font"]
+    s = tk["spacing"]
+    R = max(0, int(tk["radius"]))
+    r = min(4, R)
+    theme_name = state.get("theme", "custom")
+    fam = (f.get("resolvedFamily") or "monospace").replace('"', '\\"')
+
+    fg_c = parse_hex_rgba(pal["foreground"])
+    bg_c = parse_hex_rgba(pal["background"])
+    ac_c = parse_hex_rgba(pal["accent"])
+    ur_c = parse_hex_rgba(pal["urgent"])
+
+    fg = rgba_css(fg_c)
+    bg = rgba_css(bg_c)
+    accent = rgba_css(ac_c)
+    urgent = rgba_css(ur_c)
+    success = rgba_css(parse_hex_rgba(pal["success"]))
+    warning = rgba_css(parse_hex_rgba(pal["warning"]))
+    dim = rgba_css(parse_hex_rgba(roles["textDim"]))
+    faint = rgba_css(parse_hex_rgba(roles["textFaint"]))
+    track = rgba_css(parse_hex_rgba(roles["track"]))
+
+    normal_fill = rgba_css(parse_hex_rgba(ctrl["normal"]["fill"]))
+    normal_border = rgba_css(parse_hex_rgba(ctrl["normal"]["border"]["color"]))
+    hover_fill = rgba_css(parse_hex_rgba(ctrl["hover"]["fill"]))
+    hover_border = rgba_css(parse_hex_rgba(ctrl["hover"]["border"]["color"]))
+    hover_text = rgba_css(parse_hex_rgba(ctrl["hover"]["text"]))
+    focus_fill = rgba_css(parse_hex_rgba(ctrl["focus"]["fill"]))
+    selected_fill = rgba_css(parse_hex_rgba(ctrl["selected"]["fill"]))
+    selected_text = rgba_css(parse_hex_rgba(ctrl["selected"]["text"]))
+    pressed = rgba_css(parse_hex_rgba(ctrl["pressed"]["fill"]))
+    selection = rgba_css(parse_hex_rgba(ctrl["selection"]["fill"]))
+
+    popup_bg = rgba_css(parse_hex_rgba(surf["popups"]["background"]))
+    popup_fg = rgba_css(parse_hex_rgba(surf["popups"]["text"]))
+    tip_bg = rgba_css(parse_hex_rgba(surf["tooltip"]["background"]))
+    tip_fg = rgba_css(parse_hex_rgba(surf["tooltip"]["text"]))
+
+    knob_off = rgba_css(darker_color(fg_c, 1.25))
+    chevron = rgba_css(darker_color(fg_c, 1.2))
+    urgent_fill = rgba_css(with_alpha(ur_c, 0.22))
+    urgent_border = rgba_css(with_alpha(ur_c, 0.56))
+    chrome_bg = "transparent" if bg_c[3] < 0.999 else bg
+
+    reserve = border_reserve([ctrl["normal"]["border"], ctrl["hover"]["border"], ctrl["focus"]["border"], ctrl["selected"]["border"]])
+    b_normal = _border_decl_gtk3(ctrl["normal"]["border"], reserve, allow_gradient=(R == 0))
+    b_hover = _border_decl_gtk3(ctrl["hover"]["border"], reserve, allow_gradient=(R == 0))
+    b_focus = _border_decl_gtk3(ctrl["focus"]["border"], reserve, allow_gradient=(R == 0))
+    b_none = _border_decl_gtk3({"color": "#00000000", "widths": [0, 0, 0, 0], "gradient": None}, reserve, allow_gradient=False)
+    b_selected = _border_decl_gtk3(ctrl["normal"]["border"], reserve, allow_gradient=(R == 0)) if border_is_none(ctrl["selected"]["border"]) else _border_decl_gtk3(ctrl["selected"]["border"], reserve, allow_gradient=(R == 0))
+    nb = int(round(ctrl["normal"]["border"]["widths"][0]))
+    b_plain = _border_decl_gtk3(ctrl["normal"]["border"], None, allow_gradient=(R == 0))
+    b_popup_thin = b_plain
+    b_tip = b_plain
+    b_dialog = b_plain
+
+    m = _control_metrics(tk)
+    track_h, track_w, knob, knob_inset = m["track_h"], m["track_w"], m["knob"], m["knob_inset"]
+    sw_r, knob_r = m["sw_r"], m["knob_r"]
+    slider_track, slider_knob = m["slider_track"], m["slider_knob"]
+    ring, box, entry_h, space_24 = m["ring"], m["box"], m["entry_h"], m["space_24"]
+    btn_min_h = max(0, s["controlHeight"] - 2 * int(reserve[0]) - 2 * s["controlPaddingY"])
+    btn_min_w = max(0, s["controlHeight"] - 2 * int(reserve[3]) - 2 * s["controlPaddingX"])
+    sel_b_zero = border_is_none(ctrl["selected"]["border"])
+    sel_b_col = "transparent" if sel_b_zero else rgba_css(parse_hex_rgba(ctrl["selected"]["border"]["color"]))
+    chk_b_col = normal_border if sel_b_zero else rgba_css(parse_hex_rgba(ctrl["selected"]["border"]["color"]))
+    sw_ring_offset = max(1, m["space_6"] - nb)
+    meter_r = min(r, s["meterThickness"] // 2)
+
+    return f"""/* Generated from scratch by omarchy-gtk-apply for GTK 3: {theme_name} ({tk["mode"]}, radius {R}px) */
+@define-color theme_fg_color {fg};
+@define-color theme_bg_color {bg};
+@define-color theme_text_color {fg};
+@define-color theme_base_color {bg};
+@define-color theme_selected_bg_color {selected_fill};
+@define-color theme_selected_fg_color {selected_text};
+@define-color theme_unfocused_fg_color {fg};
+@define-color theme_unfocused_bg_color {bg};
+@define-color theme_unfocused_text_color {fg};
+@define-color theme_unfocused_base_color {bg};
+@define-color theme_unfocused_selected_bg_color {selected_fill};
+@define-color theme_unfocused_selected_fg_color {selected_text};
+@define-color content_view_bg {bg};
+@define-color insensitive_bg_color {bg};
+@define-color insensitive_fg_color {faint};
+@define-color insensitive_base_color {bg};
+@define-color borders {track};
+@define-color unfocused_borders {track};
+@define-color warning_color {warning};
+@define-color error_color {urgent};
+@define-color success_color {success};
+@define-color accent_color {accent};
+@define-color link_color {accent};
+
+/* Layer 0: Base reset */
+* {{
+  font-family: "{fam}", monospace;
+  background-clip: padding-box;
+  -gtk-icon-shadow: none;
+  text-shadow: none;
+  box-shadow: none;
+  outline-style: none;
+}}
+
+window, .background, dialog, popover, tooltip {{
+  background-color: {bg};
+  color: {fg};
+  font-size: {f["body"]}px;
+  font-weight: normal;
+}}
+decoration, decoration:backdrop, window.csd, window.csd:backdrop, window.solid-csd, window.solid-csd:backdrop, .popup.csd decoration, tooltip.csd decoration {{ border-radius: {R}px; box-shadow: none; outline: none; }}
+:not(window):not(decoration):drop(active) {{ border-color: {accent}; box-shadow: 0 0 0 1px {accent} inset; caret-color: {accent}; }}
+.view, .view text, .view:backdrop, .view text:backdrop {{ background-color: {bg}; color: {fg}; border: none; }}
+.view:disabled, .view text:disabled {{ background-color: {bg}; color: {faint}; }}
+.view:selected, .view text:selected, .view:focus:selected {{ background-color: {selected_fill}; color: {selected_text}; }}
+
+/* Typography scale */
+.title-1, .large-title {{ font-size: {f["display"]}px; font-weight: bold; }}
+.title-2 {{ font-size: {f["heading"]}px; font-weight: bold; }}
+.title-3 {{ font-size: {f["title"]}px; font-weight: bold; }}
+.title-4 {{ font-size: {f["subtitle"]}px; font-weight: bold; }}
+.heading, .title {{ font-weight: bold; font-size: {f["body"]}px; }}
+.caption, .subtitle, .caption-heading {{ font-size: {f["caption"]}px; }}
+.caption-heading {{ font-weight: bold; }}
+.body, .monospace {{ font-size: {f["body"]}px; }}
+.dim-label, .subtitle, label.dim-label, .dimmed {{ color: {dim}; opacity: 1; }}
+*:disabled, label:disabled {{ color: {faint}; }}
+selection, textview text selection, entry selection, label selection {{ background-color: {selection}; color: {fg}; }}
+*:link, link {{ color: {accent}; }}
+
+/* Layer 1: In-window chrome — omarchy-ui */
+separator {{ background-color: {track}; min-width: 1px; min-height: 1px; border: none; }}
+paned > separator {{ background-image: none; background-color: {track}; min-width: 1px; min-height: 1px; }}
+paned.horizontal > separator.wide {{ background-color: transparent; background-image: linear-gradient(to bottom, {track}, {track}); background-size: 1px 100%; background-position: center; background-repeat: no-repeat; min-width: 5px; min-height: 1px; }}
+paned.vertical > separator.wide {{ background-color: transparent; background-image: linear-gradient(to right, {track}, {track}); background-size: 100% 1px; background-position: center; background-repeat: no-repeat; min-width: 1px; min-height: 5px; }}
+headerbar, .titlebar {{ background-image: none; background-color: {chrome_bg}; background-clip: border-box; color: {fg}; border: none; border-bottom: 1px solid {track}; min-height: {max(48, s["controlHeight"] + 2 * s["sm"])}px; padding: {s["xxs"]}px {s["sm"]}px; border-radius: {R}px {R}px 0 0; }}
+headerbar.flat, headerbar:backdrop {{ background-color: {chrome_bg}; }}
+headerbar .title {{ font-weight: bold; font-size: {f["body"]}px; }}
+headerbar .subtitle {{ font-size: {f["caption"]}px; color: {dim}; }}
+headerbar button.titlebutton {{ min-width: {s["controlHeight"] - 2 * int(reserve[0])}px; min-height: {s["controlHeight"] - 2 * int(reserve[0])}px; padding: 0; margin: 0 {s["xxs"]}px; border-radius: {r}px; }}
+menubar {{ background-image: none; background-color: {chrome_bg}; color: {fg}; border: none; }}
+menubar > menuitem {{ padding: {s["controlPaddingY"]}px {s["controlPaddingX"]}px; border-radius: {R}px; }}
+menubar > menuitem:hover, menubar > menuitem:selected, menubar > menuitem:focus {{ background-color: {hover_fill}; color: {fg}; }}
+toolbar, .toolbar, .primary-toolbar {{ background-image: none; background-color: {chrome_bg}; color: {fg}; border: none; padding: {s["xxs"]}px {s["sm"]}px; }}
+toolbar separator {{ background-color: {track}; margin: {s["xs"]}px {s["xxs"]}px; }}
+actionbar > revealer > box {{ background-color: {chrome_bg}; background-clip: border-box; border-top: 1px solid {track}; padding: {s["xxs"]}px {s["sm"]}px; }}
+searchbar > revealer > box {{ background-color: {chrome_bg}; background-clip: border-box; border-bottom: 1px solid {track}; padding: {s["xxs"]}px {s["sm"]}px; }}
+frame.flat > border, .frame.flat, scrolledwindow, viewport, viewport.frame, scrolledwindow.frame, placessidebar, placessidebar.frame, placessidebar > viewport.frame, placessidebar > border {{ border: none; border-radius: {R}px; }}
+frame > border, .frame {{ border: 1px solid {normal_border}; border-radius: {R}px; }}
+frame > label {{ margin: 0 {s["xs"]}px; padding: 0 {s["xxs"]}px; }}
+scrolledwindow undershoot.top, scrolledwindow undershoot.bottom, scrolledwindow undershoot.left, scrolledwindow undershoot.right,
+scrolledwindow overshoot.top, scrolledwindow overshoot.bottom, scrolledwindow overshoot.left, scrolledwindow overshoot.right {{ background: none; }}
+statusbar {{ background-color: {bg}; color: {dim}; border: none; font-size: {f["bodySmall"]}px; margin: 0; padding: {s["xxs"]}px {s["sm"]}px; }}
+statusbar > *, statusbar frame > border {{ margin: 0; border: none; }}
+dialog, messagedialog {{ background-color: {bg}; color: {fg}; border: none; }}
+messagedialog .titlebar {{ background-color: {bg}; border: none; border-radius: {R}px {R}px 0 0; min-height: 20px; }}
+messagedialog.csd, messagedialog.csd.background {{ {b_dialog} border-radius: {R}px; }}
+messagedialog.csd decoration {{ border: none; border-radius: {R}px; }}
+messagedialog .title, dialog .title-label {{ font-size: {f["title"]}px; font-weight: bold; }}
+messagedialog.csd .dialog-action-area {{ margin: 0 {s["md"]}px {s["md"]}px {s["md"]}px; }}
+dialog .dialog-action-area > button, messagedialog .dialog-action-area > button,
+messagedialog.csd .dialog-action-area button:first-child, messagedialog.csd .dialog-action-area button:last-child {{ border-radius: 0; font-size: {f["caption"]}px; }}
+
+/* Floating surfaces: popups, menus, tooltips, infobars */
+popover, popover.background {{ background-image: none; background-color: transparent; border: none; border-image: none; box-shadow: none; padding: 0; }}
+popover > *, popover.background > * {{ background-color: {popup_bg}; color: {popup_fg}; {b_popup_thin} border-radius: {R}px; padding: {s["hairline"]}px; }}
+popover > arrow, popover.background > arrow, popover.menu > arrow {{ background: transparent; border: none; border-image: none; min-height: 0; min-width: 0; margin: 0; padding: 0; }}
+menu, .menu, .context-menu {{ background-image: none; background-color: {popup_bg}; color: {popup_fg}; {b_popup_thin} border-radius: {R}px; padding: {s["hairline"]}px; }}
+menu menuitem, .menu menuitem {{ min-height: {s["popupRowHeight"]}px; padding: 0 {s["controlPaddingX"]}px; border-radius: {R}px; background: transparent; color: {popup_fg}; }}
+popover modelbutton {{ min-height: {s["popupRowHeight"]}px; padding: 0 {s["controlPaddingX"]}px; border-radius: {R}px; background: transparent; color: {popup_fg}; }}
+menu menuitem:hover, menu menuitem:selected, menu menuitem:focus, .menu menuitem:hover, .menu menuitem:selected, .menu menuitem:focus, popover modelbutton:hover, popover modelbutton:focus {{ background-color: {hover_fill}; color: {hover_text}; }}
+menu menuitem:active, popover modelbutton:active {{ background-color: {pressed}; }}
+menu menuitem:disabled, menu menuitem:disabled label {{ color: {faint}; }}
+menu menuitem accelerator, popover modelbutton accelerator {{ color: {dim}; }}
+menu separator, .menu separator, popover separator {{ background-color: {track}; margin: {s["xxs"]}px 0; min-height: 1px; }}
+menu menuitem check, menu menuitem radio, menu menuitem check:checked, menu menuitem radio:checked,
+popover modelbutton check, popover modelbutton radio, popover modelbutton check:checked, popover modelbutton radio:checked {{ background-color: transparent; border: none; border-image: none; color: {accent}; min-width: {max(12, box - 2)}px; min-height: {max(12, box - 2)}px; margin: 0 {s["rowGap"]}px; }}
+menu menuitem check:first-child, menu menuitem radio:first-child, popover modelbutton check:first-child, popover modelbutton radio:first-child {{ margin: 0 {s["rowGap"]}px 0 0; }}
+menu menuitem check:last-child, menu menuitem radio:last-child, popover modelbutton check:last-child, popover modelbutton radio:last-child {{ margin: 0 0 0 {s["rowGap"]}px; }}
+menu menuitem:disabled check, menu menuitem:disabled radio, popover modelbutton:disabled check, popover modelbutton:disabled radio {{ color: {faint}; }}
+tooltip, tooltip.background {{ background-color: {tip_bg}; color: {tip_fg}; {b_tip} border-radius: {R}px; padding: {s["controlPaddingY"]}px {s["controlPaddingX"]}px; font-size: {f["bodySmall"]}px; }}
+tooltip decoration {{ border-radius: {R}px; }}
+tooltip > box {{ padding: 0; }}
+infobar > revealer > box {{ background-color: {normal_fill}; color: {fg}; border: none; padding: {s["md"]}px {s["rowPaddingX"]}px; }}
+infobar.info > revealer > box {{ border-left: 2px solid {accent}; }}
+infobar.warning > revealer > box {{ border-left: 2px solid {warning}; }}
+infobar.error > revealer > box {{ border-left: 2px solid {urgent}; }}
+
+/* Layer 2: Buttons — omarchy-ui foreground glass */
+button, button.text-button {{ background-image: none; background-color: {normal_fill}; color: {fg}; font-weight: normal; {b_normal} border-radius: {R}px; min-height: {max(16, btn_min_h)}px; min-width: {btn_min_w}px; padding: {s["controlPaddingY"]}px {s["controlPaddingX"]}px; }}
+button.flat, button.link, toolbar button, headerbar button:not(.suggested-action):not(.destructive-action), .toolbar button, actionbar button, searchbar button, popover button.flat, .linked.flat button, calendar.button {{ background-color: transparent; {b_none} }}
+dialog headerbar button.text-button:not(.suggested-action):not(.destructive-action) {{ background-color: {normal_fill}; {b_normal} }}
+button:hover, button.flat:hover, toolbar button:hover, headerbar button:not(.suggested-action):not(.destructive-action):hover, dialog headerbar button.text-button:not(.suggested-action):not(.destructive-action):hover, actionbar button:hover, searchbar button:hover, calendar.button:hover {{ background-image: none; background-color: {hover_fill}; {b_hover} }}
+button:focus, button.flat:focus, toolbar button:focus, headerbar button:not(.suggested-action):not(.destructive-action):focus, dialog headerbar button.text-button:not(.suggested-action):not(.destructive-action):focus, actionbar button:focus, searchbar button:focus, calendar.button:focus {{ background-image: none; background-color: {focus_fill}; {b_focus} }}
+button:checked, togglebutton:checked, button.flat:checked, toolbar button:checked, headerbar button:not(.suggested-action):not(.destructive-action):checked, dialog headerbar button.text-button:not(.suggested-action):not(.destructive-action):checked, popover button.flat:checked {{ background-image: none; background-color: {selected_fill}; color: {selected_text}; font-weight: bold; {b_selected} }}
+button.suggested-action, button.default {{ background-image: none; background-color: {selected_fill}; color: {selected_text}; {b_selected} }}
+button:checked:hover, button.suggested-action:hover, headerbar button:not(.suggested-action):not(.destructive-action):checked:hover {{ background-image: none; background-color: {hover_fill}; {b_hover} }}
+button:checked:focus, button.suggested-action:focus, headerbar button:not(.suggested-action):not(.destructive-action):checked:focus {{ background-image: none; background-color: {focus_fill}; {b_focus} }}
+button:active, button:checked:active, button.flat:active, toolbar button:active, headerbar button:not(.suggested-action):not(.destructive-action):active {{ background-image: none; background-color: {pressed}; }}
+button:disabled, button.suggested-action:disabled, button.default:disabled {{ background-image: none; background-color: transparent; color: {faint}; {b_normal} }}
+button.flat:disabled, button.link:disabled, toolbar button:disabled, headerbar button:not(.suggested-action):not(.destructive-action):disabled, .toolbar button:disabled, actionbar button:disabled, searchbar button:disabled, popover button.flat:disabled, .linked.flat button:disabled, calendar.button:disabled {{ background-color: transparent; {b_none} }}
+dialog headerbar button.text-button:not(.suggested-action):not(.destructive-action):disabled {{ background-color: transparent; color: {faint}; {b_normal} }}
+button:checked:disabled, togglebutton:checked:disabled {{ background-image: none; background-color: {normal_fill}; color: {faint}; {b_normal} }}
+button:backdrop {{ background-image: none; }}
+button.destructive-action {{ background-image: none; background-color: transparent; color: {urgent}; border-style: solid; border-color: {urgent_border}; border-image: none; }}
+button.destructive-action:hover {{ background-color: {urgent_fill}; border-color: {urgent}; }}
+button.destructive-action:focus {{ background-color: {urgent_fill}; border-color: {urgent}; }}
+button.circular, button.pill, menubutton.circular > button, menubutton.pill > button, menubutton.suggested-action, menubutton.opaque, menubutton.card > button {{ border-radius: {R}px; }}
+button.image-button {{ min-width: {btn_min_h}px; padding-left: {s["controlPaddingY"]}px; padding-right: {s["controlPaddingY"]}px; }}
+.linked > button, .linked > button:first-child, .linked > button:last-child, .linked > entry, .linked > entry:first-child, .linked > entry:last-child, .linked > spinbutton, .linked > spinbutton:first-child, .linked > spinbutton:last-child, .linked > combobox > box > button.combo, .linked > combobox:first-child > box > button.combo, .linked > combobox:last-child > box > button.combo {{ border-radius: {R}px; }}
+colorswatch, colorswatch overlay {{ border-radius: {r}px; }}
+.linked:not(.vertical) > button:not(:first-child):not(.combo), .linked:not(.vertical) > entry:not(:first-child), .linked:not(.vertical) > combobox:not(:first-child) {{ margin-left: {s["md"]}px; }}
+.linked.vertical > button:not(:first-child), .linked.vertical > entry:not(:first-child), .linked.vertical > combobox:not(:first-child) {{ margin-top: {s["md"]}px; }}
+
+/* Inputs */
+entry, spinbutton {{ background-image: none; background-color: {normal_fill}; color: {fg}; caret-color: {fg}; {b_normal} border-radius: {R}px; min-height: {entry_h}px; padding: 0 {s["controlPaddingX"]}px; }}
+entry:hover, spinbutton:hover {{ background-color: {hover_fill}; {b_hover} }}
+entry:focus, spinbutton:focus {{ background-color: {focus_fill}; {b_focus} }}
+entry:disabled, spinbutton:disabled {{ color: {faint}; background-color: transparent; {b_normal} }}
+entry placeholder, spinbutton placeholder, textview placeholder {{ color: {faint}; opacity: 1; }}
+entry > image {{ color: {dim}; }}
+entry button, entry button:hover, entry button:focus, entry button:active, entry button:checked, entry button:disabled {{ border: none; border-image: none; background: transparent; min-height: 0; padding: 0 {s["xs"]}px; }}
+entry button:hover, entry button:focus {{ background-color: {hover_fill}; }}
+entry button:active {{ background-color: {pressed}; }}
+entry progress, entry progress:backdrop {{ background-color: transparent; border: none; border-bottom: 2px solid {accent}; border-radius: 0; margin: 2px 0; }}
+spinbutton {{ padding: 0; }}
+spinbutton > entry, spinbutton > entry:hover, spinbutton > entry:focus, spinbutton > entry:disabled {{ border: none; border-image: none; background: transparent; min-height: 0; padding: 0 {s["controlPaddingX"]}px; }}
+spinbutton > button, spinbutton > button:hover, spinbutton > button:focus, spinbutton > button:active, spinbutton > button:checked, spinbutton > button:checked:hover, spinbutton > button:checked:focus, spinbutton > button:disabled {{ border: none; border-image: none; background: transparent; min-width: {s["controlHeight"] - 4}px; min-height: 0; padding: 0; margin: 1px; border-radius: {r}px; }}
+spinbutton > button:disabled {{ color: {faint}; }}
+spinbutton > button:hover {{ background-color: {hover_fill}; }}
+spinbutton > button:active {{ background-color: {pressed}; }}
+
+combobox, combobox > box.linked {{ border: none; background: transparent; }}
+menubutton arrow, combobox arrow {{ color: {chevron}; }}
+menubutton:disabled arrow, combobox button.combo:disabled arrow {{ color: {faint}; }}
+combobox button.combo, headerbar combobox button.combo {{ background-color: {normal_fill}; {b_normal} padding: 0 {s["controlGap"]}px 0 {s["controlPaddingX"]}px; min-height: {max(0, entry_h - 2 * int(reserve[0]))}px; }}
+combobox button.combo:hover, headerbar combobox button.combo:hover {{ background-color: {hover_fill}; {b_hover} }}
+combobox button.combo:focus, headerbar combobox button.combo:focus {{ background-color: {focus_fill}; {b_focus} }}
+combobox button.combo:disabled, headerbar combobox button.combo:disabled {{ background-image: none; background-color: transparent; color: {faint}; {b_normal} }}
+combobox > box.linked:not(.vertical) > button:not(:first-child), combobox > .linked:not(.vertical) > button:not(:first-child) {{ margin-left: 0; }}
+combobox > box.linked > entry:not(:only-child), combobox > .linked > entry:not(:only-child) {{ border-top-right-radius: 0; border-bottom-right-radius: 0; }}
+combobox > box.linked > entry:focus + button.combo, combobox > .linked > entry:focus + button.combo {{ background-color: {focus_fill}; {b_focus} }}
+combobox > box.linked > entry + button.combo, combobox > box.linked > entry + button.combo:hover, combobox > box.linked > entry + button.combo:focus, combobox > box.linked > entry + button.combo:checked, combobox > box.linked > entry + button.combo:active, combobox > box.linked > entry + button.combo:disabled,
+combobox > box.linked > entry:focus + button.combo, combobox > box.linked > entry:focus + button.combo:hover, combobox > box.linked > entry:focus + button.combo:focus, combobox > box.linked > entry:focus + button.combo:checked, combobox > box.linked > entry:focus + button.combo:active,
+combobox > .linked > entry + button.combo, combobox > .linked > entry + button.combo:hover, combobox > .linked > entry + button.combo:focus, combobox > .linked > entry + button.combo:checked, combobox > .linked > entry + button.combo:active, combobox > .linked > entry + button.combo:disabled,
+combobox > .linked > entry:focus + button.combo, combobox > .linked > entry:focus + button.combo:hover, combobox > .linked > entry:focus + button.combo:focus, combobox > .linked > entry:focus + button.combo:checked, combobox > .linked > entry:focus + button.combo:active {{ border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }}
+
+textview, textview text, textview.view text, textview.view:backdrop text {{ background-color: transparent; color: {fg}; caret-color: {fg}; }}
+textview border {{ background-color: {bg}; color: {dim}; }}
+textview.view, textview.view:backdrop {{ background-color: {normal_fill}; {b_normal} border-radius: {R}px; padding: {s["controlPaddingY"]}px {s["controlPaddingX"]}px; }}
+textview.view:focus {{ background-color: {focus_fill}; {b_focus} }}
+textview.view:disabled {{ background-color: transparent; color: {faint}; }}
+frame textview.view, frame textview.view:focus, frame textview.view:backdrop,
+list.boxed-list textview.view, list.boxed-list textview.view:focus, list.boxed-list textview.view:backdrop,
+.card textview.view, .card textview.view:focus, .card textview.view:backdrop {{ border: none; border-image: none; border-radius: 0; }}
+
+/* Switch, Check, Radio */
+switch, switch:disabled, switch:checked:disabled {{ min-width: {track_w - 2}px; min-height: {track_h - 2}px; padding: 0; background-image: none; background-color: {normal_fill}; border: 1px solid {normal_border}; border-image: none; border-radius: {sw_r}px; color: transparent; }}
+switch:checked {{ background-color: {selected_fill}; border-color: {sel_b_col}; color: transparent; }}
+switch slider {{ min-width: {knob}px; min-height: {knob}px; margin: {max(0, knob_inset - 1)}px; background-image: none; background-color: {knob_off}; border-radius: {knob_r}px; border: none; color: transparent; }}
+switch:hover slider, switch:backdrop slider {{ background-image: none; background-color: {knob_off}; }}
+switch:checked slider, switch:checked:hover slider, switch:checked:backdrop slider {{ background-image: none; background-color: {selected_text}; }}
+switch image, switch:disabled image {{ color: transparent; }}
+switch:hover, switch:focus {{ outline-style: solid; outline-width: 1px; outline-color: {hover_border}; outline-offset: {sw_ring_offset}px; }}
+switch:disabled, switch:checked:disabled {{ background-color: transparent; border-color: {track}; color: transparent; }}
+switch:disabled slider {{ background-image: none; background-color: {faint}; }}
+
+check, radio {{ min-width: {box - 2}px; min-height: {box - 2}px; margin: 0 {s["rowGap"]}px 0 0; padding: 0; background-image: none; background-color: {normal_fill}; border: 1px solid {normal_border}; border-image: none; border-radius: {r}px; color: {accent}; }}
+radio {{ border-radius: 50%; }}
+check:checked, radio:checked, check:indeterminate {{ background-image: none; background-color: {selected_fill}; border-color: {chk_b_col}; color: {accent}; }}
+check:hover, check:focus, radio:hover, radio:focus, checkbutton:hover check, radiobutton:hover radio, checkbutton:focus check, radiobutton:focus radio {{ background-image: none; background-color: {hover_fill}; border-color: {hover_border}; }}
+check:disabled, radio:disabled {{ background-image: none; background-color: transparent; border-color: {track}; color: {faint}; }}
+checkbutton, radiobutton {{ padding: 0; }}
+checkbutton > label, radiobutton > label {{ margin-left: 0; }}
+
+/* Layer 3: Tabs, Lists, Scrollbars, Scale, Progress, LevelBar, Calendar */
+notebook, notebook.frame, notebook > stack, notebook > stack:not(:only-child), notebook > header,
+notebook > header.top, notebook > header.bottom, notebook > header.left, notebook > header.right {{ background-color: transparent; border: none; padding: 0; }}
+notebook > header.top {{ border-bottom: 1px solid {track}; }}
+notebook > header.bottom {{ border-top: 1px solid {track}; }}
+notebook > header.left {{ border-right: 1px solid {track}; }}
+notebook > header.right {{ border-left: 1px solid {track}; }}
+notebook > header > tabs {{ margin: 0; padding: 0; }}
+notebook > header > tabs > tab, stackswitcher > button, stackswitcher > button:active, stackswitcher > button:disabled, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action), headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):active, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):disabled {{ background-image: none; background-color: transparent; color: {dim}; border: none; border-image: none; border-radius: {r}px; padding: {s["controlPaddingY"]}px {s["controlPaddingX"]}px; margin: 0 {s["xxs"]}px 0 0; min-height: 0; min-width: 0; }}
+notebook > header > tabs > tab:hover, notebook > header > tabs > tab:focus, stackswitcher > button:hover, stackswitcher > button:focus, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):hover, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):focus {{ background-color: {hover_fill}; color: {fg}; border: none; border-image: none; }}
+notebook > header > tabs > tab:checked, notebook > header.top > tabs > tab:checked, stackswitcher > button:checked, stackswitcher > button:checked:hover, stackswitcher > button:checked:focus, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):checked, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):checked:hover, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):checked:focus {{ color: {selected_text}; font-weight: bold; background-color: transparent; border: none; border-image: none; box-shadow: inset 0 -{s["xxs"]}px {accent}; }}
+notebook > header.bottom > tabs > tab:checked {{ color: {selected_text}; font-weight: bold; box-shadow: inset 0 {s["xxs"]}px {accent}; }}
+notebook > header.left > tabs > tab:checked {{ color: {selected_text}; font-weight: bold; box-shadow: inset -{s["xxs"]}px 0 {accent}; }}
+notebook > header.right > tabs > tab:checked {{ color: {selected_text}; font-weight: bold; box-shadow: inset {s["xxs"]}px 0 {accent}; }}
+notebook > header > tabs > arrow {{ background-color: transparent; border: none; color: {dim}; min-width: 0; padding: 0 {s["xs"]}px; }}
+notebook > header > tabs > arrow:hover {{ color: {fg}; }}
+notebook > header > tabs > tab button, notebook > header > tabs > tab button:focus, notebook > header > tabs > tab button:active, notebook > header > tabs > tab button:checked, notebook > header > tabs > tab button:checked:hover, notebook > header > tabs > tab button:checked:focus, notebook > header > tabs > tab button:disabled {{ background-image: none; background-color: transparent; border: none; border-image: none; min-height: 14px; min-width: 14px; padding: 0; margin: 0 0 0 {s["xs"]}px; color: {dim}; }}
+notebook > header > tabs > tab button:hover {{ background-color: {hover_fill}; color: {fg}; border: none; border-image: none; }}
+
+list, treeview, treeview.view, iconview.view, placessidebar {{ background-color: {bg}; color: {fg}; border: none; }}
+placessidebar > viewport > list, stacksidebar > scrolledwindow > viewport > list {{ background-color: transparent; color: {fg}; border: none; }}
+list > row, treeview.view, iconview.view, placessidebar row, stacksidebar row, flowbox > flowboxchild {{ min-height: {s["popupRowHeight"]}px; border-radius: {R}px; }}
+placessidebar row, stacksidebar row {{ padding: 0 {s["controlPaddingX"]}px; }}
+list > row:hover, list > row:focus, treeview.view:hover, iconview.view:hover, iconview.view:focus, placessidebar row:hover, placessidebar row:focus, stacksidebar row:hover, stacksidebar row:focus, flowbox > flowboxchild:hover, flowbox > flowboxchild:focus {{ background-color: {hover_fill}; }}
+list > row:selected, list > row:selected:focus, treeview.view:selected, treeview.view:selected:focus, iconview.view:selected, placessidebar row:selected, stacksidebar row:selected, flowbox > flowboxchild:selected {{ background-color: {selected_fill}; color: {selected_text}; font-weight: bold; }}
+list.boxed-list, list.content, .card {{ background-color: {normal_fill}; color: {fg}; {b_plain} border-radius: {R}px; }}
+list.boxed-list > row, list.content > row {{ border-radius: 0; border-bottom: 1px solid {track}; padding: {s["md"]}px {s["rowPaddingX"]}px; }}
+list.boxed-list > row:last-child, list.content > row:last-child {{ border-bottom: none; }}
+treeview.view header {{ background-color: {bg}; }}
+treeview.view header button, treeview.view header button:checked:hover {{ background-image: none; background-color: {bg}; color: {dim}; font-weight: bold; font-size: {f["caption"]}px; border: none; border-bottom: 1px solid {track}; border-radius: 0; min-height: 0; padding: {s["controlPaddingY"]}px {s["controlPaddingX"]}px; }}
+treeview.view header button:hover, treeview.view header button:focus {{ background-color: {hover_fill}; color: {fg}; border: none; border-bottom: 1px solid {track}; }}
+treeview.view.expander, expander arrow {{ color: {dim}; }}
+treeview.view.expander:hover, expander arrow:hover, expander arrow:focus {{ color: {fg}; }}
+
+scrollbar {{ background-color: transparent; border: none; }}
+scrollbar button, scrollbar contents button {{ border: none; background-color: transparent; min-width: 0; min-height: 0; padding: 0; margin: 0; }}
+scrollbar trough {{ background-color: {track}; border-radius: {r}px; border: none; min-width: {s["scrollbarThickness"]}px; min-height: {s["scrollbarThickness"]}px; }}
+scrollbar slider {{ background-color: {normal_border}; border-radius: {r}px; border: none; min-width: {s["scrollbarThickness"]}px; min-height: {s["scrollbarThickness"]}px; margin: 0; }}
+scrollbar.vertical slider {{ min-height: {space_24}px; }}
+scrollbar.horizontal slider {{ min-width: {space_24}px; }}
+scrollbar slider:hover, scrollbar slider:active {{ background-color: {dim}; }}
+scrollbar.overlay-indicator {{ opacity: 1; }}
+scrollbar.overlay-indicator:not(.hovering) trough {{ background-color: transparent; }}
+scrollbar.overlay-indicator.vertical:not(.hovering) slider {{ min-width: {max(2, s["scrollbarThickness"] // 2)}px; }}
+scrollbar.overlay-indicator.horizontal:not(.hovering) slider {{ min-height: {max(2, s["scrollbarThickness"] // 2)}px; }}
+scrollbar junction, scrolledwindow > junction {{ background-color: transparent; border: none; }}
+
+progressbar trough {{ background-color: {track}; border-radius: {meter_r}px; min-height: {s["meterThickness"]}px; border: none; }}
+progressbar progress {{ background-color: {accent}; border-radius: {meter_r}px; min-height: {s["meterThickness"]}px; border: none; margin: 0; }}
+progressbar.vertical trough, progressbar.vertical progress {{ min-width: {s["meterThickness"]}px; min-height: 0; }}
+progressbar text {{ color: {dim}; font-size: {f["caption"]}px; }}
+levelbar trough {{ background-color: {track}; border-radius: {meter_r}px; min-height: {s["meterThickness"]}px; border: none; padding: 0; }}
+levelbar.vertical trough {{ min-width: {s["meterThickness"]}px; min-height: 0; }}
+levelbar block {{ border: none; border-radius: {meter_r}px; }}
+levelbar block.filled {{ background-color: {fg}; border-radius: {meter_r}px; }}
+levelbar block.empty {{ background-color: transparent; }}
+levelbar block.low {{ background-color: {warning}; }}
+levelbar block.high, levelbar block.full {{ background-color: {success}; }}
+spinner {{ color: {fg}; }}
+
+scale {{ padding: {m["scale_pad_y"]}px {slider_knob // 2}px; }}
+scale.vertical {{ padding: {slider_knob // 2}px {m["scale_pad_y"]}px; }}
+scale trough {{ background-color: {selected_fill}; min-height: {slider_track}px; min-width: {slider_track}px; border-radius: {slider_track // 2}px; border: none; }}
+scale highlight {{ background-color: {fg}; min-height: {slider_track}px; min-width: {slider_track}px; border-radius: {slider_track // 2}px; border: none; margin: 0; }}
+scale.vertical trough, scale.vertical highlight {{ min-width: {slider_track}px; min-height: 0; }}
+scale slider {{ background-image: none; background-color: {fg}; border: {ring}px solid {popup_bg}; min-width: {slider_knob - 2 * ring}px; min-height: {slider_knob - 2 * ring}px; margin: -{(slider_knob - slider_track) // 2}px; border-radius: 50%; }}
+scale marks indicator {{ background-color: {popup_bg}; min-width: {m["mark_w"]}px; min-height: {m["mark_h"]}px; }}
+scale.vertical marks indicator {{ min-width: {m["mark_h"]}px; min-height: {m["mark_w"]}px; }}
+scale value {{ color: {dim}; font-size: {f["bodySmall"]}px; }}
+
+calendar {{ color: {fg}; border: 1px solid {normal_border}; border-radius: {R}px; font-size: {f["bodySmall"]}px; padding: {s["xs"]}px; }}
+calendar.header {{ border: none; }}
+calendar:selected {{ background-color: {selected_fill}; color: {selected_text}; border-radius: {r}px; }}
+calendar:indeterminate {{ color: {faint}; }}
+calendar.highlight {{ color: {dim}; }}
+label.osd, .osd, button.osd {{ background-color: {popup_bg}; color: {popup_fg}; border-radius: {R}px; }}
+"""
+
+
+def update_import_block(gtk_css: Path, import_line: str, uninstall: bool) -> None:
+    gtk_css.parent.mkdir(parents=True, exist_ok=True)
+    text = gtk_css.read_text(encoding="utf-8", errors="replace") if gtk_css.is_file() else ""
+    pattern = re.compile(rf"\n?{re.escape(MARK_BEGIN)}.*?{re.escape(MARK_END)}\n?", re.S)
+    cleaned = pattern.sub("\n", text).strip()
+    if uninstall:
+        if cleaned:
+            write_if_changed(gtk_css, cleaned + "\n")
+        elif gtk_css.is_file():
+            gtk_css.unlink()
+        return
+    block = f"{MARK_BEGIN}\n{import_line}\n{MARK_END}"
+    out = f"{block}\n\n{cleaned}\n" if cleaned else f"{block}\n"
+    write_if_changed(gtk_css, out)
+
+
+def write_if_changed(path: Path, content: str) -> bool:
+    if path.is_file():
+        try:
+            if path.read_text(encoding="utf-8", errors="replace") == content:
+                return False
+        except OSError:
+            pass
+    path.write_text(content, encoding="utf-8")
+    return True
+
+
+def restart_portal_gtk_if_active() -> None:
+    if not shutil.which("systemctl"):
+        return
+    try:
+        res = subprocess.run(
+            ["systemctl", "--user", "is-active", "--quiet", "xdg-desktop-portal-gtk.service"],
+            timeout=2,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if res.returncode == 0:
+            subprocess.run(
+                ["systemctl", "--user", "restart", "--no-block", "xdg-desktop-portal-gtk.service"],
+                timeout=5,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+    except Exception:
+        pass
+
+
+def sync_symbolic_folder_icons(state: dict, data_home: Path, uninstall: bool = False) -> bool:
+    """Override Adwaita colored place icons with theme-colored symbolic SVGs."""
+    src_dir = Path("/usr/share/icons/Adwaita/symbolic/places")
+    mime_src = Path("/usr/share/icons/Adwaita/symbolic/mimetypes/inode-directory-symbolic.svg")
+    targets = [
+        data_home / "icons/Adwaita/16x16/places",
+        data_home / "icons/Adwaita/scalable/places",
+    ]
+    mime_targets = [
+        data_home / "icons/Adwaita/16x16/mimetypes",
+        data_home / "icons/Adwaita/scalable/mimetypes",
+    ]
+    names = [
+        "folder",
+        "folder-documents",
+        "folder-download",
+        "folder-drag-accept",
+        "folder-music",
+        "folder-pictures",
+        "folder-projects",
+        "folder-publicshare",
+        "folder-remote",
+        "folder-saved-search",
+        "folder-templates",
+        "folder-videos",
+        "network-server",
+        "network-workgroup",
+        "user-bookmarks",
+        "user-desktop",
+        "user-home",
+        "user-trash",
+    ]
+    changed = False
+    if uninstall:
+        for mdir in mime_targets:
+            dst = mdir / "inode-directory.svg"
+            if dst.is_file() or dst.is_symlink():
+                dst.unlink()
+                changed = True
+            for d in (mdir, mdir.parent, mdir.parent.parent):
+                try:
+                    d.rmdir()
+                except OSError:
+                    break
+        for tdir in targets:
+            for name in names:
+                dst = tdir / f"{name}.svg"
+                if dst.is_file() or dst.is_symlink():
+                    dst.unlink()
+                    changed = True
+            for d in (tdir, tdir.parent, tdir.parent.parent):
+                try:
+                    d.rmdir()
+                except OSError:
+                    break
+        return changed
+    if not src_dir.is_dir():
+        return False
+    fg_c = parse_hex_rgba(state["tokens"]["palette"]["foreground"])
+    hex_col = f"#{int(fg_c[0]):02x}{int(fg_c[1]):02x}{int(fg_c[2]):02x}"
+    for tdir in targets:
+        tdir.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            src = src_dir / f"{name}-symbolic.svg"
+            if not src.is_file():
+                continue
+            svg = src.read_text(encoding="utf-8", errors="replace").replace("#2e3436", hex_col)
+            if write_if_changed(tdir / f"{name}.svg", svg):
+                changed = True
+    if mime_src.is_file():
+        msvg = mime_src.read_text(encoding="utf-8", errors="replace").replace("#2e3436", hex_col)
+        for mdir in mime_targets:
+            mdir.mkdir(parents=True, exist_ok=True)
+            if write_if_changed(mdir / "inode-directory.svg", msvg):
+                changed = True
+    return changed
+
+
+def apply_state(state: dict, gtk4_dir: Path, gtk3_dir: Path, source: str, quiet: bool, always_log: bool = False) -> None:
+    gtk4_dir.mkdir(parents=True, exist_ok=True)
+    gtk3_dir.mkdir(parents=True, exist_ok=True)
+    c4 = write_if_changed(gtk4_dir / "omarchy.css", generate_gtk4_css(state))
+    c3 = write_if_changed(gtk3_dir / "omarchy.css", generate_gtk3_css(state))
+    c3 = write_if_changed(gtk3_dir / "omarchy-libreoffice.css", generate_libreoffice_css(state)) or c3
+    c3 = write_if_changed(gtk3_dir / "omarchy-xdg-portal.css", generate_xdg_portal_css(state)) or c3
+    update_import_block(gtk4_dir / "gtk.css", '@import url("omarchy.css");', uninstall=False)
+    update_import_block(gtk3_dir / "gtk.css", '@import url("omarchy.css");\n@import url("omarchy-libreoffice.css");\n@import url("omarchy-xdg-portal.css");', uninstall=False)
+    data_home = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
+    c_ico = sync_symbolic_folder_icons(state, data_home, uninstall=False) if gtk3_dir == Path.home() / ".config" / "gtk-3.0" else False
+    if (c3 or c_ico) and gtk3_dir == Path.home() / ".config" / "gtk-3.0":
+        restart_portal_gtk_if_active()
+    if not quiet and (always_log or c4 or c3):
+        tk = state["tokens"]
+        print(
+            f"Applied Omarchy GTK3/GTK4 theme ({source}): {state['theme']} "
+            f"({tk['mode']}, radius={tk['radius']}px, font={tk['font']['resolvedFamily']})",
+            flush=True,
+        )
+
+
+def _fallback_watch_loop(gtk4_dir: Path, gtk3_dir: Path, quiet: bool) -> int:
+    try:
+        from gi.repository import Gio, GLib
+    except Exception:
+        print("omarchy-gtk-apply: --watch requires `omarchy-theme` or PyGObject (gi).", file=sys.stderr)
+        return 1
+
+    apply_state(fallback_state(), gtk4_dir, gtk3_dir, "fallback", quiet, always_log=True)
+
+    loop = GLib.MainLoop()
+    monitors: list[object] = []
+    theme_monitor: list[object] = [None]
+    coalesce_id: list[int] = [0]
+    sock_state: dict[str, object] = {"cancel": None, "stream": None}
+
+    home = Path.home()
+    state_home = Path(os.environ.get("XDG_STATE_HOME", home / ".local/state"))
+    config_home = Path(os.environ.get("XDG_CONFIG_HOME", home / ".config"))
+    pinned = os.environ.get("OMARCHY_UI_THEME_DIR")
+    watch_dirs = [Path(pinned)] if pinned else [
+        state_home / "omarchy/current",
+        config_home / "omarchy",
+        config_home / "fontconfig",
+        config_home / "hypr",
+        state_home / "omarchy/toggles/hypr",
+    ]
+
+    def arm_theme_dir() -> None:
+        if theme_monitor[0] is not None:
+            theme_monitor[0].cancel()
+            theme_monitor[0] = None
+        if pinned:
+            return
+        tdir = state_home / "omarchy/current/theme"
+        if tdir.is_dir():
+            try:
+                mon = Gio.File.new_for_path(str(tdir)).monitor_directory(Gio.FileMonitorFlags.NONE, None)
+                mon.connect("changed", lambda *_a: schedule_reload(False))
+                theme_monitor[0] = mon
+            except Exception:
+                pass
+
+    def schedule_reload(rearm_theme: bool = False) -> None:
+        if coalesce_id[0]:
+            GLib.source_remove(coalesce_id[0])
+
+        def on_fire() -> bool:
+            coalesce_id[0] = 0
+            if rearm_theme:
+                arm_theme_dir()
+            apply_state(fallback_state(), gtk4_dir, gtk3_dir, "fallback", quiet)
+            return GLib.SOURCE_REMOVE
+
+        coalesce_id[0] = GLib.timeout_add(150, on_fire)
+
+    for d in watch_dirs:
+        if not d.is_dir():
+            continue
+        is_current = (not pinned) and (d.name == "current")
+        try:
+            mon = Gio.File.new_for_path(str(d)).monitor_directory(Gio.FileMonitorFlags.NONE, None)
+            mon.connect("changed", lambda *_a, flag=is_current: schedule_reload(flag))
+            monitors.append(mon)
+        except Exception:
+            pass
+    arm_theme_dir()
+
+    sock2 = _hypr_socket_path(".socket2.sock")
+    if sock2 and not pinned:
+        try:
+            cancel = Gio.Cancellable()
+            sock_state["cancel"] = cancel
+            client = Gio.SocketClient()
+            conn = client.connect(Gio.UnixSocketAddress.new(sock2), cancel)
+            stream = Gio.DataInputStream.new(conn.get_input_stream())
+            sock_state["stream"] = stream
+
+            def read_next() -> None:
+                def on_line(src, res) -> None:
+                    try:
+                        line_bytes, _ = src.read_line_finish_utf8(res)
+                    except Exception:
+                        return
+                    if line_bytes is None:
+                        return
+                    if line_bytes.startswith("configreloaded>>"):
+                        schedule_reload(False)
+                    read_next()
+
+                stream.read_line_async(GLib.PRIORITY_DEFAULT, cancel, on_line)
+
+            read_next()
+        except Exception:
+            pass
+
+    try:
+        loop.run()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if coalesce_id[0]:
+            GLib.source_remove(coalesce_id[0])
+        if sock_state["cancel"] is not None:
+            sock_state["cancel"].cancel()
+        if theme_monitor[0] is not None:
+            theme_monitor[0].cancel()
+        for mon in monitors:
+            mon.cancel()
+    return 0
+
+
+def watch_loop(gtk4_dir: Path, gtk3_dir: Path, quiet: bool) -> int:
+    cand = find_omarchy_theme()
+    if not cand:
+        return _fallback_watch_loop(gtk4_dir, gtk3_dir, quiet)
+    proc = subprocess.Popen(
+        [cand, "--watch", "--state"],
+        stdout=subprocess.PIPE,
+        text=True,
+        bufsize=1,
+    )
+    assert proc.stdout is not None
+    interrupted = False
+    try:
+        for line in proc.stdout:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                state = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            apply_state(state, gtk4_dir, gtk3_dir, "omarchy-theme", quiet)
+    except KeyboardInterrupt:
+        interrupted = True
+    finally:
+        if interrupted or proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+    if interrupted:
+        return 0
+    rc = proc.returncode
+    return rc if (rc is not None and rc != 0) else 1
+
+
+def sync_omarchy_hooks(config_home: Path, uninstall: bool) -> list[Path]:
+    hook_src = Path(__file__).resolve().parent / "omarchy-gtk-hook"
+    targets = [
+        config_home / "omarchy/hooks/theme-set.d/omarchy-gtk-hook",
+        config_home / "omarchy/hooks/font-set.d/omarchy-gtk-hook",
+    ]
+    changed: list[Path] = []
+    for dst in targets:
+        if uninstall:
+            if dst.is_symlink() or dst.is_file():
+                dst.unlink()
+                changed.append(dst)
+            continue
+        if not hook_src.is_file():
+            continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if dst.is_symlink() and dst.resolve() == hook_src.resolve():
+            continue
+        if dst.exists() or dst.is_symlink():
+            dst.unlink()
+        dst.symlink_to(hook_src)
+        changed.append(dst)
+    return changed
+
+
+def sync_watch_service(config_home: Path, enable: bool, quiet: bool) -> None:
+    unit_dir = config_home / "systemd/user"
+    unit_name = "omarchy-gtk-watch.service"
+    unit_path = unit_dir / unit_name
+    is_live_config = config_home.resolve() == (Path.home() / ".config").resolve()
+    has_systemctl = is_live_config and bool(shutil.which("systemctl"))
+
+    if not enable:
+        if has_systemctl:
+            subprocess.run(["systemctl", "--user", "disable", "--now", unit_name], capture_output=True, check=False)
+        if unit_path.is_file() or unit_path.is_symlink():
+            unit_path.unlink()
+            if has_systemctl:
+                subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True, check=False)
+        return
+
+    apply_bin = str(Path(__file__).resolve())
+    unit_dir.mkdir(parents=True, exist_ok=True)
+    unit_content = (
+        "[Unit]\n"
+        "Description=Omarchy GTK3/GTK4 live theme & rounding watcher\n"
+        "After=graphical-session.target\n\n"
+        "[Service]\n"
+        f"ExecStart={apply_bin} --watch --quiet\n"
+        "Restart=on-failure\n"
+        "RestartSec=2\n\n"
+        "[Install]\n"
+        "WantedBy=graphical-session.target\n"
+    )
+    write_if_changed(unit_path, unit_content)
+    if has_systemctl:
+        subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True, check=False)
+        subprocess.run(["systemctl", "--user", "enable", "--now", unit_name], capture_output=True, check=False)
+    if not quiet:
+        print(f"Enabled systemd user watcher: {unit_path}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        prog="omarchy-gtk-apply",
+        description="Generates ~/.config/gtk-4.0/omarchy.css and ~/.config/gtk-3.0/omarchy.css from omarchy-ui tokens.",
+    )
+    parser.add_argument("-q", "--quiet", action="store_true", help="Suppress status output")
+    parser.add_argument("-w", "--watch", action="store_true", help="Watch omarchy-theme and reapply automatically")
+    parser.add_argument("--install-hooks", action="store_true", help="Symlink Omarchy theme-set/font-set hooks and apply CSS")
+    parser.add_argument("--enable-watch", action="store_true", help="Install & enable systemd user omarchy-gtk-watch.service")
+    parser.add_argument("--disable-watch", action="store_true", help="Disable & remove systemd user omarchy-gtk-watch.service")
+    parser.add_argument("--theme-dir", help="Read theme from a specific directory instead of the active theme")
+    parser.add_argument("--rounding", type=int, help="Override corner radius in px (OMARCHY_UI_ROUNDING)")
+    parser.add_argument("--print-gtk4", action="store_true", help="Print generated GTK 4 CSS to stdout and exit")
+    parser.add_argument("--print-gtk3", action="store_true", help="Print generated GTK 3 CSS to stdout and exit")
+    parser.add_argument("--uninstall", action="store_true", help="Remove Omarchy GTK3/GTK4 CSS overrides, hooks, and watcher service")
+    args = parser.parse_args()
+
+    if args.theme_dir:
+        os.environ["OMARCHY_UI_THEME_DIR"] = args.theme_dir
+    if args.rounding is not None:
+        os.environ["OMARCHY_UI_ROUNDING"] = str(args.rounding)
+
+    config_home = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    gtk4_dir = config_home / "gtk-4.0"
+    gtk3_dir = config_home / "gtk-3.0"
+
+    if args.uninstall:
+        update_import_block(gtk4_dir / "gtk.css", "", uninstall=True)
+        update_import_block(gtk3_dir / "gtk.css", "", uninstall=True)
+        (gtk4_dir / "omarchy.css").unlink(missing_ok=True)
+        (gtk3_dir / "omarchy.css").unlink(missing_ok=True)
+        (gtk3_dir / "omarchy-libreoffice.css").unlink(missing_ok=True)
+        (gtk3_dir / "omarchy-xdg-portal.css").unlink(missing_ok=True)
+        sync_omarchy_hooks(config_home, uninstall=True)
+        sync_symbolic_folder_icons({}, Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")), uninstall=True)
+        sync_watch_service(config_home, enable=False, quiet=args.quiet)
+        if not args.quiet:
+            print("Removed Omarchy GTK3/GTK4 CSS overrides.")
+        return 0
+
+    if args.disable_watch:
+        sync_watch_service(config_home, enable=False, quiet=args.quiet)
+        if not args.quiet:
+            print("Disabled systemd user watcher.")
+        return 0
+
+    if args.install_hooks:
+        sync_omarchy_hooks(config_home, uninstall=False)
+
+    if args.enable_watch:
+        sync_watch_service(config_home, enable=True, quiet=args.quiet)
+        if args.install_hooks and not args.quiet:
+            print("Note: hooks and watcher both apply the theme; either one is enough.", file=sys.stderr)
+
+    if args.watch:
+        return watch_loop(gtk4_dir, gtk3_dir, args.quiet)
+
+    state = load_canonical_state()
+    source = "omarchy-theme"
+    if state is None:
+        state = fallback_state()
+        source = "fallback"
+
+    if args.print_gtk4:
+        sys.stdout.write(generate_gtk4_css(state))
+        return 0
+    if args.print_gtk3:
+        sys.stdout.write(generate_gtk3_css(state))
+        return 0
+
+    apply_state(state, gtk4_dir, gtk3_dir, source, args.quiet, always_log=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
