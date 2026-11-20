@@ -291,6 +291,7 @@ dropdown > popover listview > row, combobox popover row { min-height: 28px; padd
 dropdown > popover listview > row:selected { background: transparent; color: var(--om-popup-fg); }
 dropdown > popover listview > row:hover, dropdown > popover listview > row:focus-visible { background: var(--om-accent-fill); }
 dropdown > button, combobox > button, combobox > box > button.combo { min-height: 30px; padding: 0 8px 0 10px; }
+dropdown > button:checked, combobox > button:checked, combobox > box > button.combo:checked, dropdown > button:checked:hover, combobox > button:checked:hover, combobox > box > button.combo:checked:hover { background: var(--om-focus-fill); color: var(--om-fg); font-weight: normal; border-style: solid; border-width: 1px 1px 1px 1px; border-color: var(--om-focus-border); border-image: none; }
 dropdown:disabled arrow, combobox:disabled arrow { color: var(--om-faint); }
 dropdown > popover check, dropdown > popover row image { color: var(--om-accent); }
 

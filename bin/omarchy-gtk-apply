@@ -1086,6 +1086,7 @@ dropdown > popover listview > row, combobox popover row {{ min-height: {s["popup
 dropdown > popover listview > row:selected {{ background: transparent; color: var(--om-popup-fg); }}
 dropdown > popover listview > row:hover, dropdown > popover listview > row:focus-visible {{ background: var(--om-accent-fill); }}
 dropdown > button, combobox > button, combobox > box > button.combo {{ min-height: {entry_h}px; padding: 0 {s["controlGap"]}px 0 {s["controlPaddingX"]}px; }}
+dropdown > button:checked, combobox > button:checked, combobox > box > button.combo:checked, dropdown > button:checked:hover, combobox > button:checked:hover, combobox > box > button.combo:checked:hover {{ background: var(--om-focus-fill); color: var(--om-fg); font-weight: normal; {b_focus} }}
 dropdown:disabled arrow, combobox:disabled arrow {{ color: var(--om-faint); }}
 dropdown > popover check, dropdown > popover row image {{ color: var(--om-accent); }}
 
@@ -1511,8 +1512,8 @@ button.circular, button.pill, menubutton.circular > button, menubutton.pill > bu
 button.image-button {{ min-width: {btn_min_h}px; padding-left: {s["controlPaddingY"]}px; padding-right: {s["controlPaddingY"]}px; }}
 .linked > button, .linked > button:first-child, .linked > button:last-child, .linked > entry, .linked > entry:first-child, .linked > entry:last-child, .linked > spinbutton, .linked > spinbutton:first-child, .linked > spinbutton:last-child, .linked > combobox > box > button.combo, .linked > combobox:first-child > box > button.combo, .linked > combobox:last-child > box > button.combo {{ border-radius: {R}px; }}
 colorswatch, colorswatch overlay {{ border-radius: {r}px; }}
-.linked:not(.vertical) > button:not(:first-child):not(.combo), .linked:not(.vertical) > entry:not(:first-child), .linked:not(.vertical) > spinbutton:not(:first-child), .linked:not(.vertical) > combobox:not(:first-child) {{ margin-left: {s["md"]}px; }}
-.linked.vertical > button:not(:first-child), .linked.vertical > entry:not(:first-child), .linked.vertical > spinbutton:not(:first-child), .linked.vertical > combobox:not(:first-child) {{ margin-top: {s["md"]}px; }}
+.linked:not(.vertical) > button:not(:first-child):not(.combo), .linked:not(.vertical) > menubutton:not(:first-child) > button, .linked:not(.vertical) > entry:not(:first-child), .linked:not(.vertical) > spinbutton:not(:first-child), .linked:not(.vertical) > combobox:not(:first-child) {{ margin-left: {s["md"]}px; }}
+.linked.vertical > button:not(:first-child), .linked.vertical > menubutton:not(:first-child) > button, .linked.vertical > entry:not(:first-child), .linked.vertical > spinbutton:not(:first-child), .linked.vertical > combobox:not(:first-child) {{ margin-top: {s["md"]}px; }}
 
 /* Inputs */
 entry, spinbutton {{ background-image: none; background-color: {normal_fill}; color: {fg}; caret-color: {fg}; {b_normal} border-radius: {R}px; min-height: {entry_h}px; padding: 0 {s["controlPaddingX"]}px; }}
@@ -1541,7 +1542,7 @@ menubutton arrow, combobox arrow {{ color: {chevron}; }}
 menubutton:disabled arrow, combobox button.combo:disabled arrow {{ color: {faint}; }}
 combobox button.combo, headerbar combobox button.combo {{ background-color: {normal_fill}; {b_normal} padding: 0 {s["controlGap"]}px 0 {s["controlPaddingX"]}px; min-height: {entry_h}px; }}
 combobox button.combo:hover, headerbar combobox button.combo:hover {{ background-color: {hover_fill}; {b_hover} }}
-combobox button.combo:focus, headerbar combobox button.combo:focus {{ background-color: {focus_fill}; {b_focus} }}
+combobox button.combo:focus, headerbar combobox button.combo:focus, combobox button.combo:checked, headerbar combobox button.combo:checked, combobox button.combo:checked:hover, headerbar combobox button.combo:checked:hover, combobox button.combo:checked:focus, headerbar combobox button.combo:checked:focus {{ background-color: {focus_fill}; color: {fg}; font-weight: normal; {b_focus} }}
 combobox button.combo:disabled, headerbar combobox button.combo:disabled {{ background-image: none; background-color: transparent; color: {faint}; {b_normal} }}
 combobox > box.linked:not(.vertical) > button:not(:first-child), combobox > .linked:not(.vertical) > button:not(:first-child) {{ margin-left: 0; }}
 combobox > box.linked > entry:not(:only-child), combobox > .linked > entry:not(:only-child) {{ border-top-right-radius: 0; border-bottom-right-radius: 0; }}

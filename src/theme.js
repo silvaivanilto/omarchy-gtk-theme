@@ -1262,6 +1262,7 @@ dropdown > popover listview > row, combobox popover row { min-height: ${s.popupR
 dropdown > popover listview > row:selected { background: transparent; color: var(--om-popup-fg); }
 dropdown > popover listview > row:hover, dropdown > popover listview > row:focus-visible { background: var(--om-accent-fill); }
 dropdown > button, combobox > button, combobox > box > button.combo { min-height: ${entryH}px; padding: 0 ${s.controlGap}px 0 ${s.controlPaddingX}px; }
+dropdown > button:checked, combobox > button:checked, combobox > box > button.combo:checked, dropdown > button:checked:hover, combobox > button:checked:hover, combobox > box > button.combo:checked:hover { background: var(--om-focus-fill); color: var(--om-fg); font-weight: normal; ${bFocus} }
 dropdown:disabled arrow, combobox:disabled arrow { color: var(--om-faint); }
 dropdown > popover check, dropdown > popover row image { color: var(--om-accent); }
 
