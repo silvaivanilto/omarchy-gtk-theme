@@ -15,7 +15,7 @@ toolbar separator { background-color: {{track}}; margin: {{s_xs}}px {{s_xxs}}px;
 actionbar > revealer > box { background-color: {{chrome_bg}}; background-clip: border-box; border-top: 1px solid {{track}}; padding: {{s_xxs}}px {{s_sm}}px; }
 searchbar > revealer > box { background-color: {{chrome_bg}}; background-clip: border-box; border-bottom: 1px solid {{track}}; padding: {{s_xxs}}px {{s_sm}}px; }
 frame.flat > border, .frame.flat, scrolledwindow, viewport, viewport.frame, scrolledwindow.frame, placessidebar, placessidebar.frame, placessidebar > viewport.frame, placessidebar > border { border: none; border-radius: {{R}}px; }
-frame > border, .frame { border: 1px solid {{normal_border}}; border-radius: {{R}}px; }
+frame > border, .frame { border: 1px solid {{track}}; border-radius: {{R}}px; }
 frame > label { margin: 0 {{s_xs}}px; padding: 0 {{s_xxs}}px; }
 scrolledwindow undershoot.top, scrolledwindow undershoot.bottom, scrolledwindow undershoot.left, scrolledwindow undershoot.right,
 scrolledwindow overshoot.top, scrolledwindow overshoot.bottom, scrolledwindow overshoot.left, scrolledwindow overshoot.right { background: none; }

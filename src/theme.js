@@ -978,6 +978,7 @@ export function buildColorsCss(state) {
         `  --om-fg: ${rgbaCss(fg)};`,
         `  --om-bg: ${rgbaCss(bg)};`,
         `  --om-accent: ${rgbaCss(parseColor(pal.accent))};`,
+        `  --om-accent-hover: ${rgbaCss(mixColor(parseColor(pal.accent), fg, 0.15))};`,
         `  --om-urgent: ${rgbaCss(urgent)};`,
         `  --om-success: ${rgbaCss(parseColor(pal.success))};`,
         `  --om-warning: ${rgbaCss(parseColor(pal.warning))};`,
@@ -1133,9 +1134,6 @@ export function buildStructureCss(state) {
         reserve
     );
     const selBorderNone = borderIsNone(ctrl.selected.border);
-    const bSelected = selBorderNone
-        ? borderDecl(ctrl.normal.border, 'om-normal-border', reserve)
-        : borderDecl(ctrl.selected.border, 'om-selected-border', reserve);
 
     const nb = Math.round(ctrl.normal.border.widths[0] || 0);
     const chromeBg =
@@ -1143,7 +1141,7 @@ export function buildStructureCss(state) {
             ? 'transparent'
             : 'var(--om-bg)';
     const bPopupThin = borderDecl(
-        borderWithWidth(ctrl.normal.border, Math.max(1, nb)),
+        borderWithWidth(ctrl.normal.border, 1),
         'om-normal-border',
         null,
         false
@@ -1222,7 +1220,6 @@ export function buildStructureCss(state) {
         b_hover: bHover,
         b_focus: bFocus,
         b_none: bNone,
-        b_selected: bSelected,
         b_popup_thin: bPopupThin,
         b_tip: bTip,
         b_plain: bPlain,

@@ -6,10 +6,10 @@ headerbar.flat, headerbar:backdrop { background: {{chrome_bg}}; }
 toolbarview > .top-bar, toolbarview > .bottom-bar, actionbar > revealer > box { background: {{chrome_bg}}; background-clip: border-box; }
 toolbarview > .top-bar.raised { box-shadow: none; border-bottom: 1px solid var(--om-track); }
 toolbarview > .bottom-bar.raised { box-shadow: none; border-top: 1px solid var(--om-track); }
-frame, frame > border, .frame { border: 1px solid var(--om-normal-border); border-radius: {{R}}px; }
+frame, frame > border, .frame { border: 1px solid var(--om-track); border-radius: {{R}}px; }
 scrolledwindow, viewport, scrolledwindow.frame, list.boxed-list frame, list.boxed-list .frame, frame.flat, .frame.flat { border: none; border-radius: {{R}}px; }
 undershoot.top, undershoot.bottom, undershoot.left, undershoot.right { background: none; }
-.card { background: var(--om-normal-fill); color: var(--om-fg); border-radius: {{R}}px; {{b_plain}} }
+.card { background: var(--om-normal-fill); color: var(--om-fg); border-radius: {{R}}px; border: 1px solid var(--om-track); }
 .card:hover.activatable { background: var(--om-hover-fill); }
 
 /* Floating surfaces: popups, menus, tooltips, dialogs, toasts, banners */
@@ -25,7 +25,8 @@ floating-sheet > dimming { background: var(--om-scrim); }
 dialog.alert > sheet, dialog sheet, floating-sheet > sheet.background, sheet, sheet.background, window.messagedialog, dialog.floating > sheet, window.dialog.message { background: var(--om-bg); border-radius: {{R}}px; {{b_dialog}} }
 dialog.alert .message-area .heading, window.messagedialog .title { font-size: {{f_title}}px; font-weight: bold; }
 dialog.alert .response-area > button, window.messagedialog .dialog-action-area > button { border-radius: 0; font-size: {{f_caption}}px; }
-dialog.alert .response-area > button.suggested { background: var(--om-selected-fill); color: var(--om-selected-text); font-weight: bold; }
+dialog.alert .response-area > button.suggested { background: var(--om-accent); color: var(--om-bg); font-weight: bold; border-color: transparent; }
+dialog.alert .response-area > button.suggested:hover, dialog.alert .response-area > button.suggested:focus-visible { background: var(--om-accent-hover); color: var(--om-bg); border-color: transparent; }
 dialog.alert .response-area > button.destructive { background: transparent; color: var(--om-urgent); border-color: var(--om-urgent-border); }
 dialog.alert .response-area > button.destructive:hover, dialog.alert .response-area > button.destructive:focus-visible { background: var(--om-urgent-fill); border-color: var(--om-urgent); }
 banner > revealer > widget, infobar > revealer > box { background: var(--om-normal-fill); color: var(--om-fg); border: none; }

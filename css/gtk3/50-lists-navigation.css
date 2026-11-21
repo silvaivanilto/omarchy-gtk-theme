@@ -25,7 +25,8 @@ stacksidebar row label { font-size: {{f_caption}}px; }
 list > row:hover, list > row:focus, treeview.view:hover, iconview.view:hover, iconview.view:focus, placessidebar row:hover, placessidebar row:focus, stacksidebar row:hover, stacksidebar row:focus, flowbox > flowboxchild:hover, flowbox > flowboxchild:focus { background-color: {{hover_fill}}; }
 list > row:selected, list > row:selected:focus, treeview.view:selected, treeview.view:selected:focus, iconview.view:selected, placessidebar row:selected, stacksidebar row:selected, flowbox > flowboxchild:selected { background-color: {{selected_fill}}; color: {{selected_text}}; font-weight: bold; }
 stacksidebar row:selected label { background-color: transparent; }
-list.boxed-list, list.content, .card { background-color: {{normal_fill}}; color: {{fg}}; {{b_plain}} border-radius: {{R}}px; }
+list.boxed-list, list.content, .card { background-color: {{normal_fill}}; color: {{fg}}; border: 1px solid {{track}}; border-radius: {{R}}px; }
+frame list.boxed-list, frame list.content, .frame list.boxed-list, .frame list.content { border: none; }
 list.boxed-list > row, list.content > row { border-radius: 0; border-bottom: 1px solid {{track}}; padding: {{s_md}}px {{s_rowPaddingX}}px; }
 list.boxed-list > row:last-child, list.content > row:last-child { border-bottom: none; }
 treeview.view header { background-color: {{bg}}; }
@@ -40,3 +41,4 @@ calendar:selected { background-color: {{selected_fill}}; color: {{selected_text}
 calendar:indeterminate { color: {{faint}}; }
 calendar.highlight { color: {{dim}}; }
 label.osd, .osd, button.osd { background-color: {{popup_bg}}; color: {{popup_fg}}; border-radius: {{R}}px; }
+.keycap { background-image: none; background-color: {{normal_fill}}; color: {{fg}}; {{b_normal}} border-radius: {{r}}px; box-shadow: none; padding: {{s_xxs}}px {{s_xs}}px; }

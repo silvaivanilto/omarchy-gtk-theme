@@ -830,6 +830,7 @@ def generate_gtk4_css(state: dict) -> str:
         f"  --om-fg: {rgba_css(fg)};",
         f"  --om-bg: {rgba_css(bg)};",
         f"  --om-accent: {rgba_css(parse_hex_rgba(pal['accent']))};",
+        f"  --om-accent-hover: {rgba_css(mix_color(parse_hex_rgba(pal['accent']), fg, 0.15))};",
         f"  --om-urgent: {rgba_css(urgent)};",
         f"  --om-success: {rgba_css(parse_hex_rgba(pal['success']))};",
         f"  --om-warning: {rgba_css(parse_hex_rgba(pal['warning']))};",
@@ -927,9 +928,8 @@ def generate_gtk4_css(state: dict) -> str:
     b_hover = border_decl_gtk4(ctrl["hover"]["border"], "om-hover-border", reserve)
     b_focus = border_decl_gtk4(ctrl["focus"]["border"], "om-focus-border", reserve)
     b_none = border_decl_gtk4({"color": "#00000000", "widths": [0, 0, 0, 0], "gradient": None}, "om-normal-border", reserve)
-    b_selected = border_decl_gtk4(ctrl["normal"]["border"], "om-normal-border", reserve) if border_is_none(ctrl["selected"]["border"]) else border_decl_gtk4(ctrl["selected"]["border"], "om-selected-border", reserve)
     nb = int(round(ctrl["normal"]["border"]["widths"][0]))
-    b_popup_thin = border_decl_gtk4(border_with_width(ctrl["normal"]["border"], max(1, nb)), "om-normal-border", None, allow_gradient=False)
+    b_popup_thin = border_decl_gtk4(border_with_width(ctrl["normal"]["border"], 1), "om-normal-border", None, allow_gradient=False)
     tip_b = border_with_width(ctrl["normal"]["border"], max(1, int(round(border_max(ctrl["normal"]["border"])))))
     b_tip = border_decl_gtk4(tip_b, "om-normal-border", None, allow_gradient=False)
     b_plain = border_decl_gtk4(ctrl["normal"]["border"], "om-normal-border", None)
@@ -941,7 +941,6 @@ def generate_gtk4_css(state: dict) -> str:
         "b_hover": b_hover,
         "b_focus": b_focus,
         "b_none": b_none,
-        "b_selected": b_selected,
         "b_popup_thin": b_popup_thin,
         "b_tip": b_tip,
         "b_plain": b_plain,
@@ -999,7 +998,6 @@ def generate_libreoffice_css(state: dict) -> str:
     allow = R == 0
     b_none = _border_decl_gtk3({"color": "#00000000", "widths": [0, 0, 0, 0], "gradient": None}, reserve, allow_gradient=False)
     b_normal = _border_decl_gtk3(ctrl["normal"]["border"], reserve, allow_gradient=allow)
-    b_hover = _border_decl_gtk3(ctrl["hover"]["border"], reserve, allow_gradient=allow)
     b_popup_thin = _border_decl_gtk3(ctrl["normal"]["border"], None, allow_gradient=False)
     nb_col = rgba_css(parse_hex_rgba(ctrl["normal"]["border"]["color"]))
     hb_col = rgba_css(parse_hex_rgba(ctrl["hover"]["border"]["color"]))
@@ -1040,9 +1038,9 @@ def generate_libreoffice_css(state: dict) -> str:
         "fb_col": fb_col,
         "b_none": b_none,
         "b_normal": b_normal,
-        "b_hover": b_hover,
         "b_popup_thin": b_popup_thin,
         "inner_h": inner_h,
+        "entry_h": _line_height_px(tk["font"]["body"], tk["font"]["resolvedFamily"]) + 2 * s["inputPaddingY"],
         "gap": gap,
         "s_hairline": s["hairline"],
         "s_xxs": s["xxs"],
@@ -1069,33 +1067,25 @@ def generate_xdg_portal_css(state: dict) -> str:
     roles = tk["roles"]
     ctrl = tk["controls"]
     s = tk["spacing"]
-    R = max(0, int(tk["radius"]))
-    reserve = border_reserve([ctrl["normal"]["border"], ctrl["hover"]["border"], ctrl["focus"]["border"], ctrl["selected"]["border"]])
-    b_normal = _border_decl_gtk3(ctrl["normal"]["border"], reserve, allow_gradient=(R == 0))
     fg_c = parse_hex_rgba(pal["foreground"])
     bg_c = parse_hex_rgba(pal["background"])
     ac_c = parse_hex_rgba(pal["accent"])
     fg, bg, accent = rgba_css(fg_c), rgba_css(bg_c), rgba_css(ac_c)
     dim = rgba_css(parse_hex_rgba(roles["textDim"]))
     faint, track = rgba_css(parse_hex_rgba(roles["textFaint"])), rgba_css(parse_hex_rgba(roles["track"]))
-    normal_fill = rgba_css(parse_hex_rgba(ctrl["normal"]["fill"]))
     hover_fill = rgba_css(parse_hex_rgba(ctrl["hover"]["fill"]))
     accent_fill = rgba_css(with_alpha(ac_c, 0.18))
-    accent_hover = rgba_css(mix_color(ac_c, fg_c, 0.15))
     row_h = s["popupRowHeight"] + 4
     cap_px = tk["font"]["caption"]
     portal_ctx = {
         "fg": fg,
         "bg": bg,
         "accent": accent,
-        "accent_hover": accent_hover,
         "accent_fill": accent_fill,
         "dim": dim,
         "faint": faint,
         "track": track,
-        "normal_fill": normal_fill,
         "hover_fill": hover_fill,
-        "b_normal": b_normal,
         "row_h": row_h,
         "cap_px": cap_px,
         "s_xs": s["xs"],
@@ -1165,10 +1155,9 @@ def generate_gtk3_css(state: dict) -> str:
     b_hover = _border_decl_gtk3(ctrl["hover"]["border"], reserve, allow_gradient=(R == 0))
     b_focus = _border_decl_gtk3(ctrl["focus"]["border"], reserve, allow_gradient=(R == 0))
     b_none = _border_decl_gtk3({"color": "#00000000", "widths": [0, 0, 0, 0], "gradient": None}, reserve, allow_gradient=False)
-    b_selected = _border_decl_gtk3(ctrl["normal"]["border"], reserve, allow_gradient=(R == 0)) if border_is_none(ctrl["selected"]["border"]) else _border_decl_gtk3(ctrl["selected"]["border"], reserve, allow_gradient=(R == 0))
     nb = int(round(ctrl["normal"]["border"]["widths"][0]))
     b_plain = _border_decl_gtk3(ctrl["normal"]["border"], None, allow_gradient=(R == 0))
-    b_popup_thin = _border_decl_gtk3(border_with_width(ctrl["normal"]["border"], max(1, nb)), None, allow_gradient=False)
+    b_popup_thin = _border_decl_gtk3(border_with_width(ctrl["normal"]["border"], 1), None, allow_gradient=False)
     b_tip = b_popup_thin
     b_dialog = b_plain
 
@@ -1178,7 +1167,6 @@ def generate_gtk3_css(state: dict) -> str:
         "b_hover": b_hover,
         "b_focus": b_focus,
         "b_none": b_none,
-        "b_selected": b_selected,
         "b_popup_thin": b_popup_thin,
         "b_tip": b_tip,
         "b_plain": b_plain,
@@ -1222,6 +1210,7 @@ def generate_gtk3_css(state: dict) -> str:
         "faint": faint,
         "track": track,
         "accent": accent,
+        "accent_hover": rgba_css(mix_color(ac_c, fg_c, 0.15)),
         "urgent": urgent,
         "success": success,
         "warning": warning,

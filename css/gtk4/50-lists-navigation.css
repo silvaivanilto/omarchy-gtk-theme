@@ -1,6 +1,7 @@
 /* Layer 3: Lists, Menus, Tabs, Sidebars, Calendar */
 list, listview, columnview, gridview, treeview { background: transparent; color: var(--om-fg); border: none; }
-list.boxed-list, listview.boxed-list, list.content, list.boxed-list-separate > row { background: var(--om-normal-fill); color: var(--om-fg); border-radius: {{R}}px; {{b_plain}} }
+list.boxed-list, listview.boxed-list, list.content, list.boxed-list-separate > row { background: var(--om-normal-fill); color: var(--om-fg); border-radius: {{R}}px; border: 1px solid var(--om-track); }
+frame list.boxed-list, frame listview.boxed-list, frame list.content, .frame list.boxed-list, .frame listview.boxed-list, .frame list.content { border: none; }
 list > row, listview > row, gridview > child, columnview > listview > row, flowbox > flowboxchild { border-radius: {{R}}px; padding: 0; min-height: {{s_popupRowHeight}}px; background: transparent; border: none; }
 list.boxed-list > row, list.boxed-list > row:first-child, list.boxed-list > row:last-child, list.boxed-list > row:only-child, list.content > row, list.content > row:first-child, list.content > row:last-child, list.content > row:only-child { border-radius: 0; border-bottom: 1px solid var(--om-track); padding: {{s_md}}px {{s_rowPaddingX}}px; }
 list.boxed-list > row:last-child, list.content > row:last-child { border-bottom: none; }
@@ -29,8 +30,10 @@ popover.menu accelerator, modelbutton accelerator { color: var(--om-dim); }
 dropdown > popover listview > row, combobox popover row { min-height: {{s_popupRowHeight}}px; padding: 0 {{s_controlPaddingX}}px; border-radius: {{R}}px; }
 dropdown > popover listview > row:selected { background: transparent; color: var(--om-popup-fg); }
 dropdown > popover listview > row:hover, dropdown > popover listview > row:focus-visible { background: var(--om-accent-fill); }
-dropdown > button, combobox > button, combobox > box > button.combo { min-height: {{entry_h}}px; padding: 0 {{s_controlGap}}px 0 {{s_controlPaddingX}}px; }
+dropdown > button, combobox > button, combobox > box > button.combo { min-height: {{entry_h}}px; padding: 0 {{s_controlGap}}px 0 {{s_controlPaddingX}}px; {{b_normal}} }
+dropdown > button:hover, combobox > button:hover, combobox > box > button.combo:hover { background: var(--om-hover-fill); {{b_hover}} }
 dropdown > button:checked, combobox > button:checked, combobox > box > button.combo:checked, dropdown > button:checked:hover, combobox > button:checked:hover, combobox > box > button.combo:checked:hover { background: var(--om-focus-fill); color: var(--om-fg); font-weight: normal; {{b_focus}} }
+dropdown > button:disabled, combobox > button:disabled, combobox > box > button.combo:disabled { background: transparent; color: var(--om-faint); {{b_normal}} }
 dropdown:disabled arrow, combobox:disabled arrow { color: var(--om-faint); }
 dropdown > popover check, dropdown > popover row image { color: var(--om-accent); }
 
@@ -63,4 +66,5 @@ statuspage .description { color: var(--om-dim); }
 avatar { background: var(--om-selected-fill); color: var(--om-fg); border-radius: {{R}}px; }
 label.osd, .osd, button.osd, .toolbar.osd, video image.osd, searchbar > revealer > box .close { background: var(--om-popup-bg); color: var(--om-popup-fg); border-radius: {{R}}px; }
 checkbutton.grouped, checkbutton.selection-mode, checkbutton.selection-mode check, checkbutton.selection-mode radio, shortcut-label, shortcut-label .keycap, tabbar tab button.image-button, dnd tab, dnd tab button.image-button, tabthumbnail, tabthumbnail .card picture, tabthumbnail button, tabthumbnail button > image, view-switcher-sidebar .indicator, indicatorbin > indicator, indicatorbin > mask, .view:selected, .view:selected:focus, textview > text:selected, iconview:selected, window.about .main-page .app-version, dialog.about .main-page .app-version { border-radius: {{r}}px; }
+.keycap, shortcut-label .keycap { background: var(--om-normal-fill); color: var(--om-fg); {{b_normal}} box-shadow: none; }
 menubar > item:hover, menubar > item:selected { background: var(--om-hover-fill); border-radius: {{R}}px; }

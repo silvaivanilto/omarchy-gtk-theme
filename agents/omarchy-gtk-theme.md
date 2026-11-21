@@ -34,6 +34,11 @@ independente e resolve os tokens por conta própria (`colors.toml`, `shell.toml`
 6. Seguir o tema ao vivo; nunca cachear cores no startup.
 
 - Nunca hardcode de cor, raio, fonte, tamanho ou duração que um token cubra.
+- Padrão de bordas (alinhado ao Folio / Omarchy UI):
+  - Botões (`normal`, `hover`, `focus`, `checked`, `suggested-action`): sem borda (`border-color: transparent`), apenas preenchimento; `:disabled` usa `border-color: track` (`flat:disabled` sem borda).
+  - Divisórias estruturais e contêineres (`headerbar`, `actionbar`, `searchbar`, `paned > separator`, `placessidebar`, `frame`, `.card`, `list.boxed-list`): `1px solid track`.
+  - Inputs (`entry`, `spinbutton`, `combobox`/`dropdown`, `textview`): bordados em repouso (`b_normal` -> `b_hover` -> `b_focus`).
+  - Superfícies flutuantes (`popover`, `menu`, `tooltip`, `dialog`): borda externa de 1px (`b_popup_thin`, `b_tip`, `b_dialog`).
 
 ## 4. Arquitetura do projeto
 
