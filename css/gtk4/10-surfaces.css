@@ -1,0 +1,35 @@
+/* Layer 1: In-window surfaces — Omarchy */
+separator { background-color: var(--om-track); min-width: 1px; min-height: 1px; }
+paned > separator, navigation-split-view > separator, overlay-split-view > separator { background: var(--om-track); min-width: 1px; min-height: 1px; }
+headerbar { background: {{chrome_bg}}; background-clip: border-box; color: var(--om-fg); border-bottom: 1px solid var(--om-track); min-height: {{header_min_h}}px; padding: {{s_xxs}}px {{s_sm}}px; border-radius: {{R}}px {{R}}px 0 0; }
+headerbar.flat, headerbar:backdrop { background: {{chrome_bg}}; }
+toolbarview > .top-bar, toolbarview > .bottom-bar, actionbar > revealer > box { background: {{chrome_bg}}; background-clip: border-box; }
+toolbarview > .top-bar.raised { box-shadow: none; border-bottom: 1px solid var(--om-track); }
+toolbarview > .bottom-bar.raised { box-shadow: none; border-top: 1px solid var(--om-track); }
+frame, frame > border, .frame { border: 1px solid var(--om-normal-border); border-radius: {{R}}px; }
+scrolledwindow, viewport, scrolledwindow.frame, list.boxed-list frame, list.boxed-list .frame, frame.flat, .frame.flat { border: none; border-radius: {{R}}px; }
+undershoot.top, undershoot.bottom, undershoot.left, undershoot.right { background: none; }
+.card { background: var(--om-normal-fill); color: var(--om-fg); border-radius: {{R}}px; {{b_plain}} }
+.card:hover.activatable { background: var(--om-hover-fill); }
+
+/* Floating surfaces: popups, menus, tooltips, dialogs, toasts, banners */
+popover, popover.background { background: transparent; border: none; }
+popover > contents, popover.background > contents { background: var(--om-popup-bg); color: var(--om-popup-fg); border-radius: {{R}}px; padding: {{s_hairline}}px; {{b_popup_thin}} }
+popover.menu > contents { background: var(--om-menu-bg); color: var(--om-menu-fg); padding: {{s_hairline}}px; }
+popover.menu box.vertical { padding: 0; margin: 0; }
+popover > arrow, popover.background > arrow, popover.menu > arrow { background: transparent; border: none; border-image: none; min-height: 0; min-width: 0; margin: 0; padding: 0; }
+tooltip, tooltip.background { background: var(--om-tooltip-bg); color: var(--om-tooltip-fg); border-radius: {{R}}px; padding: {{s_controlPaddingY}}px {{s_controlPaddingX}}px; font-size: {{f_bodySmall}}px; {{b_tip}} }
+tooltip > box { padding: 0; }
+toast { background: var(--om-popup-bg); color: var(--om-popup-fg); border-radius: {{R}}px; {{b_popup_thin}} }
+floating-sheet > dimming { background: var(--om-scrim); }
+dialog.alert > sheet, dialog sheet, floating-sheet > sheet.background, sheet, sheet.background, window.messagedialog, dialog.floating > sheet, window.dialog.message { background: var(--om-bg); border-radius: {{R}}px; {{b_dialog}} }
+dialog.alert .message-area .heading, window.messagedialog .title { font-size: {{f_title}}px; font-weight: bold; }
+dialog.alert .response-area > button, window.messagedialog .dialog-action-area > button { border-radius: 0; font-size: {{f_caption}}px; }
+dialog.alert .response-area > button.suggested { background: var(--om-selected-fill); color: var(--om-selected-text); font-weight: bold; }
+dialog.alert .response-area > button.destructive { background: transparent; color: var(--om-urgent); border-color: var(--om-urgent-border); }
+dialog.alert .response-area > button.destructive:hover, dialog.alert .response-area > button.destructive:focus-visible { background: var(--om-urgent-fill); border-color: var(--om-urgent); }
+banner > revealer > widget, infobar > revealer > box { background: var(--om-normal-fill); color: var(--om-fg); border: none; }
+infobar > revealer > box { padding: {{s_md}}px {{s_rowPaddingX}}px; }
+infobar.info > revealer > box { border-left: 2px solid var(--om-accent); }
+infobar.warning > revealer > box { border-left: 2px solid var(--om-warning); }
+infobar.error > revealer > box { border-left: 2px solid var(--om-urgent); }

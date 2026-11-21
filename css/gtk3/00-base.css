@@ -1,0 +1,23 @@
+/* Layer 0: Base reset */
+* { font-family: "{{fam}}", monospace; background-clip: padding-box; -gtk-icon-shadow: none; text-shadow: none; box-shadow: none; outline-style: none; }
+
+window, .background, dialog, popover, tooltip { background-color: {{bg}}; color: {{fg}}; font-size: {{f_body}}px; font-weight: normal; }
+decoration, decoration:backdrop, window.csd, window.csd:backdrop, window.solid-csd, window.solid-csd:backdrop, .popup.csd decoration, tooltip.csd decoration { border-radius: {{R}}px; box-shadow: none; outline: none; }
+:not(window):not(decoration):drop(active) { border-color: {{accent}}; box-shadow: 0 0 0 1px {{accent}} inset; caret-color: {{accent}}; }
+.view, .view text, .view:backdrop, .view text:backdrop { background-color: {{bg}}; color: {{fg}}; border: none; }
+.view:disabled, .view text:disabled { background-color: {{bg}}; color: {{faint}}; }
+.view:selected, .view text:selected, .view:focus:selected { background-color: {{selected_fill}}; color: {{selected_text}}; }
+
+/* Typography scale */
+.title-1, .large-title { font-size: {{f_display}}px; font-weight: bold; }
+.title-2 { font-size: {{f_heading}}px; font-weight: bold; }
+.title-3 { font-size: {{f_title}}px; font-weight: bold; }
+.title-4 { font-size: {{f_subtitle}}px; font-weight: bold; }
+.heading, .title { font-weight: bold; font-size: {{f_body}}px; }
+.caption, .subtitle, .caption-heading { font-size: {{f_caption}}px; }
+.caption-heading { font-weight: bold; }
+.body, .monospace { font-size: {{f_body}}px; }
+.dim-label, .subtitle, label.dim-label, .dimmed { color: {{dim}}; opacity: 1; }
+*:disabled, label:disabled { color: {{faint}}; }
+selection, textview text selection, entry selection, label selection { background-color: {{selection}}; color: {{fg}}; }
+*:link, link { color: {{accent}}; }

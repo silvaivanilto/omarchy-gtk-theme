@@ -1,0 +1,20 @@
+/* Layer 0: Base reset — single monospace font, flat, padding-box fill (no border double-tint) */
+* { font-family: "{{fam}}", monospace; background-clip: padding-box; -gtk-icon-shadow: none; text-shadow: none; box-shadow: none; outline: none; }
+*:focus-visible { outline: none; }
+window, popover, tooltip, dialog { font-size: {{f_body}}px; font-weight: normal; }
+window, window.background, dialog.background, .background { background-color: var(--om-bg); color: var(--om-fg); }
+window.csd, window.csd:backdrop, window.csd.tiled, window.solid-csd, window.solid-csd:backdrop, window.dialog, window.messagedialog, window.messagedialog.csd:not(.solid-csd), window.dialog-window.alert.csd:not(.solid-csd), dialog.floating sheet, bottom-sheet > sheet, bottom-sheet > sheet > outline { border-radius: {{R}}px; box-shadow: none; outline: none; }
+
+/* Typography scale */
+.title-1, .large-title { font-size: {{f_display}}px; font-weight: bold; }
+.title-2 { font-size: {{f_heading}}px; font-weight: bold; }
+.title-3 { font-size: {{f_title}}px; font-weight: bold; }
+.title-4 { font-size: {{f_subtitle}}px; font-weight: bold; }
+.heading, .title, windowtitle .title { font-weight: bold; font-size: {{f_body}}px; }
+.caption, .subtitle, windowtitle .subtitle, .caption-heading { font-size: {{f_caption}}px; }
+.caption-heading { font-weight: bold; }
+.body, .monospace { font-size: {{f_body}}px; }
+.dim-label, .subtitle, label.dim-label, row .subtitle, .dimmed { color: var(--om-dim); opacity: 1; }
+label:disabled, *:disabled > label { color: var(--om-faint); }
+selection, *:selected selection, text selection, label selection, entry selection { background-color: var(--om-selection); color: var(--om-fg); }
+link, .link { color: var(--om-accent); }

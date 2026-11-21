@@ -1,7 +1,7 @@
 {
     "name": "omarchy-gtk-theme",
     "version": "1.0.0",
-    "description": "GTK 3 / GTK 4 / libadwaita theme and GJS showcase aligned with omarchy-ui",
+    "description": "GTK 3 / GTK 4 / libadwaita theme and GJS showcase for the Omarchy desktop",
     "main": "src/main.js",
     "scripts": {
         "start": "gjs -m src/main.js",

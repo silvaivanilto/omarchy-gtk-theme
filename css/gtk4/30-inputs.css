@@ -1,0 +1,40 @@
+/* Inputs: bordered at rest */
+entry, spinbutton, passwordentry, searchentry, .entry { min-height: {{entry_h}}px; padding: 0 {{s_controlPaddingX}}px; border-radius: {{R}}px; background: var(--om-normal-fill); color: var(--om-fg); caret-color: var(--om-fg); {{b_normal}} }
+headerbar entry { padding: 0 {{s_md}}px; }
+headerbar entry + label, headerbar label + entry { margin-left: {{s_md}}px; }
+entry:hover, spinbutton:hover, searchentry:hover, passwordentry:hover, .entry:hover { background: var(--om-hover-fill); {{b_hover}} }
+entry:focus-within, spinbutton:focus-within, searchentry:focus-within, passwordentry:focus-within, .entry:focus-within { background: var(--om-focus-fill); {{b_focus}} }
+entry:disabled, spinbutton:disabled { color: var(--om-faint); }
+text > placeholder, entry > text > placeholder, entry placeholder { color: var(--om-faint); opacity: 1; }
+entry image, searchentry image { color: var(--om-dim); }
+entry button, passwordentry button, searchentry button, row.entry button,
+entry button:hover, entry button:focus-visible, entry button:active, entry button:disabled,
+passwordentry button:hover, passwordentry button:focus-visible, passwordentry button:active, passwordentry button:disabled,
+searchentry button:hover, searchentry button:focus-visible, searchentry button:active, searchentry button:disabled,
+row.entry button:hover, row.entry button:focus-visible, row.entry button:active, row.entry button:disabled { border: none; border-image: none; background: transparent; min-height: 0; padding: 0 {{s_sm}}px; }
+entry button:hover, passwordentry button:hover, searchentry button:hover, row.entry button:hover { background: var(--om-hover-fill); }
+entry button:active, passwordentry button:active, searchentry button:active, row.entry button:active { background: var(--om-pressed); }
+spinbutton { padding: 0; }
+spinbutton > text { padding: 0 {{s_controlPaddingX}}px; border: none; background: transparent; }
+spinbutton.vertical > text { padding: {{s_controlPaddingY}}px {{s_xs}}px; min-height: {{entry_h}}px; }
+spinbutton > button, spinbutton > button.image-button, spinbutton > button:hover, spinbutton > button:focus-visible, spinbutton > button:active, spinbutton > button:checked, spinbutton > button:disabled, spinbutton > button.image-button:hover, spinbutton > button.image-button:focus-visible, spinbutton > button.image-button:active, spinbutton > button.image-button:checked, spinbutton > button.image-button:disabled { border: none; border-image: none; background: transparent; min-width: {{spin_btn_size}}px; min-height: 0; padding: 0; border-radius: {{r}}px; margin: {{nb}}px; }
+spinbutton.vertical > button, spinbutton.vertical > button.image-button { min-width: {{spin_btn_size}}px; min-height: {{spin_btn_size}}px; }
+spinbutton > button:hover, spinbutton > button.image-button:hover { background: var(--om-hover-fill); }
+spinbutton > button:active, spinbutton > button.image-button:active { background: var(--om-pressed); }
+combobox, combobox > box.linked { border: none; background: transparent; }
+combobox > box.linked:not(.vertical) > button.combo:not(:first-child), combobox > .linked:not(.vertical) > button.combo:not(:first-child) { margin-left: 0; }
+combobox > box.linked > entry:not(:only-child), combobox > .linked > entry:not(:only-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+combobox > box.linked > entry:hover + button.combo, combobox > .linked > entry:hover + button.combo, combobox > box.linked > entry:hover + button.combo:hover, combobox > .linked > entry:hover + button.combo:hover { background: var(--om-hover-fill); {{b_hover}} }
+combobox > box.linked > entry:focus-within + button.combo, combobox > .linked > entry:focus-within + button.combo { background: var(--om-focus-fill); {{b_focus}} }
+combobox > box.linked > entry + button.combo, combobox > box.linked > entry + button.combo:hover, combobox > box.linked > entry + button.combo:focus-visible, combobox > box.linked > entry + button.combo:checked, combobox > box.linked > entry + button.combo:active, combobox > box.linked > entry + button.combo:disabled,
+combobox > box.linked > entry:hover + button.combo, combobox > box.linked > entry:hover + button.combo:hover,
+combobox > box.linked > entry:focus-within + button.combo, combobox > box.linked > entry:focus-within + button.combo:hover, combobox > box.linked > entry:focus-within + button.combo:focus-visible, combobox > box.linked > entry:focus-within + button.combo:checked, combobox > box.linked > entry:focus-within + button.combo:active,
+combobox > .linked > entry + button.combo, combobox > .linked > entry + button.combo:hover, combobox > .linked > entry + button.combo:focus-visible, combobox > .linked > entry + button.combo:checked, combobox > .linked > entry + button.combo:active, combobox > .linked > entry + button.combo:disabled,
+combobox > .linked > entry:hover + button.combo, combobox > .linked > entry:hover + button.combo:hover,
+combobox > .linked > entry:focus-within + button.combo, combobox > .linked > entry:focus-within + button.combo:hover, combobox > .linked > entry:focus-within + button.combo:focus-visible, combobox > .linked > entry:focus-within + button.combo:checked, combobox > .linked > entry:focus-within + button.combo:active { border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+textview, textview > text { background: transparent; color: var(--om-fg); caret-color: var(--om-fg); }
+textview.view, .frame > textview { background: var(--om-normal-fill); border-radius: {{R}}px; {{b_normal}} padding: {{s_controlPaddingY}}px {{s_controlPaddingX}}px; }
+textview.view:focus-within, textview.view:focus, .frame > textview:focus-within, .frame > textview:focus { background: var(--om-focus-fill); {{b_focus}} }
+frame textview.view, frame textview.view:focus-within, frame textview.view:focus,
+list.boxed-list textview.view, list.boxed-list textview.view:focus-within, list.boxed-list textview.view:focus,
+.card textview.view, .card textview.view:focus-within, .card textview.view:focus { border: none; border-image: none; border-radius: 0; }

@@ -6,7 +6,7 @@ import Gtk from 'gi://Gtk?version=4.0';
 import Pango from 'gi://Pango';
 import PangoCairo from 'gi://PangoCairo';
 
-// Fallback palette defaults from omarchy-ui spec/tokens.md when no colors.toml keys are present.
+// Fallback palette defaults from the Omarchy token spec when no colors.toml keys are present.
 const DEFAULTS = {
     foreground: {r: 0xca, g: 0xcc, b: 0xcc, a: 1},
     background: {r: 0x10, g: 0x13, b: 0x15, a: 1},
@@ -24,7 +24,7 @@ function rgbaCss(c, alphaOverride = null) {
     return `rgba(${Math.round(c.r)}, ${Math.round(c.g)}, ${Math.round(c.b)}, ${a.toFixed(4)})`;
 }
 
-export function rgbaHex(c) {
+function rgbaHex(c) {
     const h = n => clamp(Math.round(n), 0, 255).toString(16).padStart(2, '0');
     return `#${h(c.r)}${h(c.g)}${h(c.b)}`;
 }
@@ -81,7 +81,7 @@ function cubicBezier(p, x) {
 
 /**
  * Qt-compatible QColor::darker(round(factor * 100)) for dark theme roles,
- * matching crates/omarchy-theme/src/color.rs.
+ *
  */
 function darkerColor(c, factor) {
     const f = Math.round(factor * 100);
@@ -99,7 +99,10 @@ function darkerColor(c, factor) {
     if (delta > 0.00001) {
         sat = Math.round((delta / max) * MAX);
         let h;
-        if (Math.abs(r - max) * 100000 <= Math.min(Math.abs(r), Math.abs(max))) {
+        if (
+            Math.abs(r - max) * 100000 <=
+            Math.min(Math.abs(r), Math.abs(max))
+        ) {
             h = (g - b) / delta;
         } else if (
             Math.abs(g - max) * 100000 <=
@@ -136,7 +139,8 @@ function darkerColor(c, factor) {
             else [rr, gg, bb] = [t, p, vf];
         }
     }
-    const toByte = x => Math.round((clamp(Math.round(x * MAX), 0, MAX) / MAX) * 255);
+    const toByte = x =>
+        Math.round((clamp(Math.round(x * MAX), 0, MAX) / MAX) * 255);
     return {r: toByte(rr), g: toByte(gg), b: toByte(bb), a: c.a};
 }
 
@@ -267,47 +271,7 @@ function runStdout(argv) {
         const [ok, stdout] = proc.communicate_utf8(null, null);
         if (ok && proc.get_successful()) return stdout.trim();
     } catch {
-        // Optional desktop helper unavailable
-    }
-    return null;
-}
-
-function findOmarchyThemeBinary() {
-    const envUiDir = GLib.getenv('OMARCHY_UI_DIR');
-    if (envUiDir && envUiDir.trim()) {
-        const fromEnv = GLib.build_filenamev([
-            envUiDir.trim(),
-            'target',
-            'release',
-            'omarchy-theme',
-        ]);
-        if (
-            GLib.file_test(fromEnv, GLib.FileTest.IS_REGULAR) &&
-            GLib.file_test(fromEnv, GLib.FileTest.IS_EXECUTABLE)
-        ) {
-            return fromEnv;
-        }
-    }
-
-    const fromPath = GLib.find_program_in_path('omarchy-theme');
-    if (fromPath) return fromPath;
-
-    const scriptPath = import.meta.url.replace('file://', '');
-    const projectRoot = GLib.path_get_dirname(GLib.path_get_dirname(scriptPath));
-    const workRoot = GLib.path_get_dirname(projectRoot);
-
-    const candidates = [
-        GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'omarchy-theme']),
-        '/usr/bin/omarchy-theme',
-        GLib.build_filenamev([workRoot, 'omarchy-ui', 'target', 'release', 'omarchy-theme']),
-    ];
-    for (const cand of candidates) {
-        if (
-            GLib.file_test(cand, GLib.FileTest.IS_REGULAR) &&
-            GLib.file_test(cand, GLib.FileTest.IS_EXECUTABLE)
-        ) {
-            return cand;
-        }
+        // Optional desktop helper unavailable.
     }
     return null;
 }
@@ -334,7 +298,11 @@ function hyprSocketPath(sockName = '.socket.sock') {
         let info;
         while ((info = iter.next_file(null)) !== null) {
             if (info.get_file_type() !== Gio.FileType.DIRECTORY) continue;
-            const cand = GLib.build_filenamev([base, info.get_name(), sockName]);
+            const cand = GLib.build_filenamev([
+                base,
+                info.get_name(),
+                sockName,
+            ]);
             if (!GLib.file_test(cand, GLib.FileTest.EXISTS)) continue;
             const mtime = info.get_attribute_uint64('time::modified');
             if (mtime > bestMtime) {
@@ -355,12 +323,17 @@ function readHyprOption(option, fallback) {
     if (sockPath) {
         try {
             const client = new Gio.SocketClient();
-            const conn = client.connect(Gio.UnixSocketAddress.new(sockPath), null);
+            const conn = client.connect(
+                Gio.UnixSocketAddress.new(sockPath),
+                null
+            );
             const out = conn.get_output_stream();
             const reqBytes = new TextEncoder().encode(`j/getoption ${option}`);
             out.write_all(reqBytes, null);
             out.flush(null);
-            const ins = new Gio.DataInputStream({base_stream: conn.get_input_stream()});
+            const ins = new Gio.DataInputStream({
+                base_stream: conn.get_input_stream(),
+            });
             const chunks = [];
             while (true) {
                 const bytes = ins.read_bytes(4096, null);
@@ -383,7 +356,7 @@ function readHyprOption(option, fallback) {
         if (typeof parsed.float === 'number') return parsed.float;
         if (typeof parsed.bool === 'boolean') return parsed.bool ? 1 : 0;
     } catch {
-        // Ignore parse failures
+        // Ignore parse failures.
     }
     return fallback;
 }
@@ -406,7 +379,7 @@ function parseWidthList(raw, fb) {
 
 const _lineHeightRatioCache = new Map();
 
-export function measureLineHeightRatio(family) {
+function measureLineHeightRatio(family) {
     const key = family || 'monospace';
     if (_lineHeightRatioCache.has(key)) return _lineHeightRatioCache.get(key);
     let ratio = 1.3;
@@ -418,9 +391,7 @@ export function measureLineHeightRatio(family) {
         desc.set_absolute_size(1000 * Pango.SCALE);
         const metrics = ctx.get_metrics(desc, null);
         const measured =
-            (metrics.get_ascent() + metrics.get_descent()) /
-            Pango.SCALE /
-            1000;
+            (metrics.get_ascent() + metrics.get_descent()) / Pango.SCALE / 1000;
         if (Number.isFinite(measured) && measured >= 0.8 && measured < 3.0) {
             ratio = measured;
         }
@@ -437,13 +408,16 @@ export function lineHeightPx(px, family) {
 }
 
 function resolveMonospaceFamily() {
-    const envFamily = GLib.getenv('OMARCHY_UI_FONT_FAMILY');
+    const envFamily = GLib.getenv('OMARCHY_GTK_FONT_FAMILY');
     if (envFamily && envFamily.trim()) return envFamily.trim();
-    return runStdout(['fc-match', '-f', '%{family[0]}', 'monospace']) || 'monospace';
+    return (
+        runStdout(['fc-match', '-f', '%{family[0]}', 'monospace']) ||
+        'monospace'
+    );
 }
 
 export function resolveFallbackState() {
-    const pinnedDir = GLib.getenv('OMARCHY_UI_THEME_DIR');
+    const pinnedDir = GLib.getenv('OMARCHY_GTK_THEME_DIR');
     const home = GLib.get_home_dir();
     const stateCurrent = GLib.build_filenamev([
         home,
@@ -465,7 +439,12 @@ export function resolveFallbackState() {
         ? {}
         : parseTomlFlat(
               readTextFile(
-                  GLib.build_filenamev([home, '.config', 'omarchy', 'shell.toml'])
+                  GLib.build_filenamev([
+                      home,
+                      '.config',
+                      'omarchy',
+                      'shell.toml',
+                  ])
               )
           );
     const shell = {...themeShell, ...userShell};
@@ -478,7 +457,8 @@ export function resolveFallbackState() {
         return {...fallback};
     };
 
-    const mode = (colors.mode || '').toLowerCase() === 'light' ? 'light' : 'dark';
+    const mode =
+        (colors.mode || '').toLowerCase() === 'light' ? 'light' : 'dark';
     const isDark = mode === 'dark';
 
     const fg = pickColor(['foreground', 'color7'], DEFAULTS.foreground);
@@ -496,7 +476,7 @@ export function resolveFallbackState() {
         parseColor(colors.muted || colors.color8) ||
         (isDark ? darkerColor(fg, 2.0) : mixColor(fg, bg, 0.5));
 
-    const envRounding = GLib.getenv('OMARCHY_UI_ROUNDING');
+    const envRounding = GLib.getenv('OMARCHY_GTK_ROUNDING');
     const radius = Math.max(
         0,
         Math.round(
@@ -508,7 +488,7 @@ export function resolveFallbackState() {
         )
     );
 
-    const envReduce = GLib.getenv('OMARCHY_UI_REDUCE_MOTION');
+    const envReduce = GLib.getenv('OMARCHY_GTK_REDUCE_MOTION');
     const reduceMotion =
         envReduce !== null
             ? envReduce.trim() === '1'
@@ -516,14 +496,18 @@ export function resolveFallbackState() {
               ? false
               : readHyprOption('animations:enabled', 1) === 0;
 
-    const baseSize = Math.max(1, Math.round(Number(shell['font.base-size'] ?? 12)) || 12);
+    const baseSize = Math.max(
+        1,
+        Math.round(Number(shell['font.base-size'] ?? 12)) || 12
+    );
     const scaleRaw = Number(shell['spacing.scale'] ?? 1);
     const scaleNum = Number.isFinite(scaleRaw) ? Math.max(0, scaleRaw) : 1;
     const scaleWithFont = !['false', '0', 'no', 'off'].includes(
         String(shell['spacing.scale-with-font'] || 'true').toLowerCase()
     );
     const spacingScale = scaleNum * (scaleWithFont ? baseSize / 12 : 1);
-    const spaceScaled = px => (px <= 0 ? 0 : Math.max(1, Math.round(px * spacingScale)));
+    const spaceScaled = px =>
+        px <= 0 ? 0 : Math.max(1, Math.round(px * spacingScale));
     const spTok = (key, basePx) => {
         const raw = shell[`spacing.${key}`];
         if (raw !== undefined) {
@@ -544,8 +528,9 @@ export function resolveFallbackState() {
     const themeName =
         (pinnedDir
             ? GLib.path_get_basename(pinnedDir)
-            : readTextFile(GLib.build_filenamev([stateCurrent, 'theme.name']))?.trim()) ||
-        'custom';
+            : readTextFile(
+                  GLib.build_filenamev([stateCurrent, 'theme.name'])
+              )?.trim()) || 'custom';
 
     const timesAlpha = (c, a) => ({
         r: c.r,
@@ -567,7 +552,12 @@ export function resolveFallbackState() {
     const resolveRef = raw => {
         let cur = (raw || '').trim();
         const seen = new Set();
-        while (cur && cur.includes('.') && !cur.includes(' ') && !cur.startsWith('#')) {
+        while (
+            cur &&
+            cur.includes('.') &&
+            !cur.includes(' ') &&
+            !cur.startsWith('#')
+        ) {
             const key = cur.toLowerCase();
             if (seen.has(key) || !(key in shell)) break;
             seen.add(key);
@@ -578,7 +568,8 @@ export function resolveFallbackState() {
 
     const shellGet = (section, key) => {
         let val = shell[`${section}.${key}`];
-        if (val === undefined && section === 'controls') val = shell[`style.${key}`];
+        if (val === undefined && section === 'controls')
+            val = shell[`style.${key}`];
         return (val || '').trim();
     };
 
@@ -635,7 +626,8 @@ export function resolveFallbackState() {
             }
             if (cols.length === 0) cols.push(fbRgba);
         }
-        let gradient = cols.length > 1 ? {angle, colors: cols.map(hexRgba)} : null;
+        let gradient =
+            cols.length > 1 ? {angle, colors: cols.map(hexRgba)} : null;
         if (!gradient && legacyGrad.trim()) {
             let legAngle = 0;
             const legCols = [];
@@ -678,7 +670,12 @@ export function resolveFallbackState() {
     const controlBorder = (prefix, fbCol, opacity, fbW) => {
         const raw = resolveRef(shellGet('controls', `${prefix}-border`));
         const legacy = shellGet('controls', `${prefix}-border-gradient`);
-        const w = widthsFor('controls', `${prefix}-border-width`, [fbW, fbW, fbW, fbW]);
+        const w = widthsFor('controls', `${prefix}-border-width`, [
+            fbW,
+            fbW,
+            fbW,
+            fbW,
+        ]);
         return parseBorderValue(raw, fbCol, opacity, w, legacy);
     };
 
@@ -693,15 +690,26 @@ export function resolveFallbackState() {
     const normalBase = stateColor('normal-color', fg);
     const hoverBase = stateColor('hover-cursor-color', fg);
     const focusRaw = shellGet('controls', 'focus-color').toLowerCase();
-    const focusBase = ['hover', 'hover-cursor', 'inherit', ''].includes(focusRaw)
+    const focusBase = ['hover', 'hover-cursor', 'inherit', ''].includes(
+        focusRaw
+    )
         ? hoverBase
         : stateColor('focus-color', hoverBase);
     const selectedBase = stateColor('selected-color', fg);
     const pressedBase = stateColor('pressed-color', hoverBase);
     const selectionBase = stateColor('selection-color', fg);
 
-    const normalWBase = widthsFor('controls', 'normal-border-width', [1, 1, 1, 1])[0];
-    const hoverWBase = widthsFor('controls', 'hover-cursor-border-width', [normalWBase, normalWBase, normalWBase, normalWBase])[0];
+    const normalWBase = widthsFor(
+        'controls',
+        'normal-border-width',
+        [1, 1, 1, 1]
+    )[0];
+    const hoverWBase = widthsFor('controls', 'hover-cursor-border-width', [
+        normalWBase,
+        normalWBase,
+        normalWBase,
+        normalWBase,
+    ])[0];
 
     const normalFillA = alphaOf('controls', 'normal-fill-alpha', 0.04);
     const normalBA = alphaOf('controls', 'normal-border-alpha', 0.4);
@@ -715,9 +723,24 @@ export function resolveFallbackState() {
     const selectionFillA = alphaOf('controls', 'selection-fill-alpha', 0.35);
 
     const normalBorderSpec = controlBorder('normal', normalBase, normalBA, 1);
-    const hoverBorderSpec = controlBorder('hover-cursor', hoverBase, hoverBA, normalWBase);
-    const focusBorderSpec = controlBorder('focus', focusBase, focusBA, hoverWBase);
-    const selectedBorderSpec = controlBorder('selected', selectedBase, selectedBA, 0);
+    const hoverBorderSpec = controlBorder(
+        'hover-cursor',
+        hoverBase,
+        hoverBA,
+        normalWBase
+    );
+    const focusBorderSpec = controlBorder(
+        'focus',
+        focusBase,
+        focusBA,
+        hoverWBase
+    );
+    const selectedBorderSpec = controlBorder(
+        'selected',
+        selectedBase,
+        selectedBA,
+        0
+    );
 
     const surfDefaultW = Math.max(2, ...normalBorderSpec.widths);
     const menuScrim = composed('menu', 'scrim', 'scrim-alpha', bg, 0.5);
@@ -807,24 +830,56 @@ export function resolveFallbackState() {
             },
             surfaces: {
                 popups: {
-                    background: hexRgba(composed('popups', 'background', 'background-alpha', bg, 1.0)),
+                    background: hexRgba(
+                        composed(
+                            'popups',
+                            'background',
+                            'background-alpha',
+                            bg,
+                            1.0
+                        )
+                    ),
                     text: hexRgba(flatColor('popups', 'text', fg)),
                     border: surfaceBorder('popups', accent, surfDefaultW),
                 },
                 tooltip: {
-                    background: hexRgba(composed('tooltip', 'background', 'background-alpha', bg, 1.0)),
+                    background: hexRgba(
+                        composed(
+                            'tooltip',
+                            'background',
+                            'background-alpha',
+                            bg,
+                            1.0
+                        )
+                    ),
                     text: hexRgba(flatColor('tooltip', 'text', fg)),
                     border: surfaceBorder('tooltip', fg, 1),
                 },
                 menu: {
-                    background: hexRgba(composed('menu', 'background', 'background-alpha', bg, 1.0)),
+                    background: hexRgba(
+                        composed(
+                            'menu',
+                            'background',
+                            'background-alpha',
+                            bg,
+                            1.0
+                        )
+                    ),
                     text: hexRgba(flatColor('menu', 'text', fg)),
                     border: surfaceBorder('menu', fg, surfDefaultW),
                     scrim: hexRgba(menuScrim),
                     selectedBackground: hexRgba(
-                        composed('menu', 'selected-background', 'selected-background-alpha', fg, 0.08)
+                        composed(
+                            'menu',
+                            'selected-background',
+                            'selected-background-alpha',
+                            fg,
+                            0.08
+                        )
                     ),
-                    selectedText: hexRgba(flatColor('menu', 'selected-text', accent)),
+                    selectedText: hexRgba(
+                        flatColor('menu', 'selected-text', accent)
+                    ),
                 },
             },
             motion: {
@@ -848,19 +903,30 @@ function borderWithWidth(b, w) {
 }
 
 function borderReserve(specs) {
-    return [0, 1, 2, 3].map(i => Math.max(...specs.map(s => Number((s.widths || [0, 0, 0, 0])[i]) || 0)));
+    return [0, 1, 2, 3].map(i =>
+        Math.max(...specs.map(s => Number((s.widths || [0, 0, 0, 0])[i]) || 0))
+    );
 }
 
 function borderDecl(b, varName, reserve, allowGradient = true) {
     const bw = (b.widths || [0, 0, 0, 0]).map(x => Number(x) || 0);
-    const w = [0, 1, 2, 3].map(i => (reserve ? Math.max(reserve[i], bw[i]) : bw[i]));
+    const w = [0, 1, 2, 3].map(i =>
+        reserve ? Math.max(reserve[i], bw[i]) : bw[i]
+    );
     let out = `border-style: solid; border-width: ${w[0]}px ${w[1]}px ${w[2]}px ${w[3]}px; `;
     if (borderIsNone(b)) {
         return out + 'border-color: transparent; border-image: none;';
     }
     const grad = b.gradient;
-    if (allowGradient && grad && Array.isArray(grad.colors) && grad.colors.length > 1) {
-        const stops = grad.colors.map((_, i) => `var(--${varName}-${i})`).join(', ');
+    if (
+        allowGradient &&
+        grad &&
+        Array.isArray(grad.colors) &&
+        grad.colors.length > 1
+    ) {
+        const stops = grad.colors
+            .map((_, i) => `var(--${varName}-${i})`)
+            .join(', ');
         out += `border-color: var(--${varName}); border-image: linear-gradient(${grad.angle + 90}deg, ${stops}) 1; `;
         if (reserve) {
             out += `border-width: ${bw[0]}px ${bw[1]}px ${bw[2]}px ${bw[3]}px;`;
@@ -868,15 +934,25 @@ function borderDecl(b, varName, reserve, allowGradient = true) {
         return out;
     }
     if (reserve && [0, 1, 2, 3].some(i => bw[i] < w[i])) {
-        const cols = [0, 1, 2, 3].map(i => (bw[i] > 0 ? `var(--${varName})` : 'transparent'));
-        return out + `border-color: ${cols[0]} ${cols[1]} ${cols[2]} ${cols[3]}; border-image: none;`;
+        const cols = [0, 1, 2, 3].map(i =>
+            bw[i] > 0 ? `var(--${varName})` : 'transparent'
+        );
+        return (
+            out +
+            `border-color: ${cols[0]} ${cols[1]} ${cols[2]} ${cols[3]}; border-image: none;`
+        );
     }
     return out + `border-color: var(--${varName}); border-image: none;`;
 }
 
 function borderVars(name, b, allowGradient = true) {
     const lines = [`  --${name}: ${rgbaCss(parseColor(b.color))};`];
-    if (allowGradient && b.gradient && Array.isArray(b.gradient.colors) && b.gradient.colors.length > 1) {
+    if (
+        allowGradient &&
+        b.gradient &&
+        Array.isArray(b.gradient.colors) &&
+        b.gradient.colors.length > 1
+    ) {
         b.gradient.colors.forEach((stop, i) => {
             lines.push(`  --${name}-${i}: ${rgbaCss(parseColor(stop))};`);
         });
@@ -917,7 +993,9 @@ export function buildColorsCss(state) {
         `  --om-focus-fill: ${rgbaCss(parseColor(ctrl.focus.fill))};`,
         ...borderVars('om-focus-border', ctrl.focus.border),
         `  --om-selected-fill: ${rgbaCss(parseColor(ctrl.selected.fill))};`,
-        ...(borderIsNone(ctrl.selected.border) ? [] : borderVars('om-selected-border', ctrl.selected.border)),
+        ...(borderIsNone(ctrl.selected.border)
+            ? []
+            : borderVars('om-selected-border', ctrl.selected.border)),
         `  --om-selected-text: ${rgbaCss(parseColor(ctrl.selected.text))};`,
         `  --om-pressed: ${rgbaCss(parseColor(ctrl.pressed.fill))};`,
         `  --om-selection: ${rgbaCss(parseColor(ctrl.selection.fill))};`,
@@ -996,10 +1074,44 @@ export function buildColorsCss(state) {
     return `:root {\n${lines.join('\n')}\n}\n`;
 }
 
+const CSS_GTK4_DIR = GLib.build_filenamev([
+    GLib.path_get_dirname(
+        GLib.path_get_dirname(import.meta.url.replace('file://', ''))
+    ),
+    'css',
+    'gtk4',
+]);
+
+const _cssDirCache = new Map();
+
+function renderCssDir(dirPath, ctx) {
+    let template = _cssDirCache.get(dirPath);
+    if (template === undefined) {
+        const dir = Gio.File.new_for_path(dirPath);
+        const iter = dir.enumerate_children(
+            'standard::name',
+            Gio.FileQueryInfoFlags.NONE,
+            null
+        );
+        const names = [];
+        let info;
+        while ((info = iter.next_file(null)) !== null) {
+            const name = info.get_name();
+            if (name.endsWith('.css')) names.push(name);
+        }
+        iter.close(null);
+        names.sort();
+        template = names
+            .map(name => readTextFile(GLib.build_filenamev([dirPath, name])))
+            .join('\n');
+        _cssDirCache.set(dirPath, template);
+    }
+    return template.replace(/\{\{(\w+)\}\}/g, (_, k) => String(ctx[k]));
+}
+
 export function buildStructureCss(state) {
     const tk = state.tokens;
     const ctrl = tk.controls;
-    const surf = tk.surfaces;
     const f = tk.font;
     const s = tk.spacing;
     const R = Math.max(0, Math.round(tk.radius || 0));
@@ -1020,12 +1132,16 @@ export function buildStructureCss(state) {
         'om-normal-border',
         reserve
     );
-    const bSelected = borderIsNone(ctrl.selected.border)
+    const selBorderNone = borderIsNone(ctrl.selected.border);
+    const bSelected = selBorderNone
         ? borderDecl(ctrl.normal.border, 'om-normal-border', reserve)
         : borderDecl(ctrl.selected.border, 'om-selected-border', reserve);
 
     const nb = Math.round(ctrl.normal.border.widths[0] || 0);
-    const chromeBg = parseColor(tk.palette.background).a < 0.999 ? 'transparent' : 'var(--om-bg)';
+    const chromeBg =
+        parseColor(tk.palette.background).a < 0.999
+            ? 'transparent'
+            : 'var(--om-bg)';
     const bPopupThin = borderDecl(
         borderWithWidth(ctrl.normal.border, Math.max(1, nb)),
         'om-normal-border',
@@ -1038,9 +1154,10 @@ export function buildStructureCss(state) {
     );
     const bTip = borderDecl(tipBorder, 'om-normal-border', null, false);
     const bPlain = borderDecl(ctrl.normal.border, 'om-normal-border', null);
-    const bDialog = borderDecl(ctrl.normal.border, 'om-normal-border', null);
+    const bDialog = bPlain;
 
-    const space = px => (px <= 0 ? 0 : Math.max(1, Math.round(px * Number(s.scale || 1))));
+    const space = px =>
+        px <= 0 ? 0 : Math.max(1, Math.round(px * Number(s.scale || 1)));
     const trackH = Math.max(22, Math.round(s.controlHeight * 0.55));
     const trackW = Math.round(trackH * 1.9);
     const knob = Math.max(6, Math.round(trackH * 0.72));
@@ -1052,257 +1169,89 @@ export function buildStructureCss(state) {
     const ring = Math.max(1, space(2));
     const box = space(16);
     const entryH = lineHeightPx(f.body, f.resolvedFamily) + 2 * s.inputPaddingY;
-    const btnMinH = Math.max(0, s.controlHeight - 2 * Math.round(reserve[0]) - 2 * s.controlPaddingY);
-    const btnMinW = Math.max(0, s.controlHeight - 2 * Math.round(reserve[3]) - 2 * s.controlPaddingX);
-    const selBorderCss = borderIsNone(ctrl.selected.border)
+    const btnMinH = Math.max(
+        0,
+        s.controlHeight - 2 * Math.round(reserve[0]) - 2 * s.controlPaddingY
+    );
+    const btnMinW = Math.max(
+        0,
+        s.controlHeight - 2 * Math.round(reserve[3]) - 2 * s.controlPaddingX
+    );
+    const selBorderCss = selBorderNone
         ? 'transparent'
         : 'var(--om-selected-border)';
-    const chkBorderCss = borderIsNone(ctrl.selected.border)
+    const chkBorderCss = selBorderNone
         ? 'var(--om-normal-border)'
         : 'var(--om-selected-border)';
     const swRingOffset = Math.max(1, space(6) - nb);
     const meterR = Math.min(r, Math.floor(s.meterThickness / 2));
 
-    return `/* Layer 0: Base reset — single monospace font, flat, padding-box fill */
-* { font-family: "${fam}", monospace; background-clip: padding-box; -gtk-icon-shadow: none; text-shadow: none; box-shadow: none; outline: none; }
-*:focus-visible { outline: none; }
-window, popover, tooltip, dialog { font-size: ${f.body}px; font-weight: normal; }
-window, window.background, dialog.background, .background { background-color: var(--om-bg); color: var(--om-fg); }
-window.csd, window.csd:backdrop, window.csd.tiled, window.solid-csd, window.solid-csd:backdrop, window.dialog, window.messagedialog, window.messagedialog.csd:not(.solid-csd), window.dialog-window.alert.csd:not(.solid-csd), dialog.floating sheet, bottom-sheet > sheet, bottom-sheet > sheet > outline { border-radius: ${R}px; box-shadow: none; outline: none; }
-
-/* Typography scale */
-.title-1, .large-title { font-size: ${f.display}px; font-weight: bold; }
-.title-2 { font-size: ${f.heading}px; font-weight: bold; }
-.title-3 { font-size: ${f.title}px; font-weight: bold; }
-.title-4 { font-size: ${f.subtitle}px; font-weight: bold; }
-.heading, .title, windowtitle .title { font-weight: bold; font-size: ${f.body}px; }
-.caption, .subtitle, windowtitle .subtitle, .caption-heading { font-size: ${f.caption}px; }
-.caption-heading { font-weight: bold; }
-.body, .monospace { font-size: ${f.body}px; }
-.dim-label, .subtitle, label.dim-label, row .subtitle, .dimmed { color: var(--om-dim); opacity: 1; }
-label:disabled, *:disabled > label { color: var(--om-faint); }
-selection, *:selected selection, text selection, label selection, entry selection { background-color: var(--om-selection); color: var(--om-fg); }
-link, .link { color: var(--om-accent); }
-
-/* Layer 1: In-window surfaces — omarchy-ui (gtk/src/omarchy-css.c) */
-separator { background-color: var(--om-track); min-width: 1px; min-height: 1px; }
-paned > separator, navigation-split-view > separator, overlay-split-view > separator { background: var(--om-track); min-width: 1px; min-height: 1px; }
-headerbar { background: ${chromeBg}; background-clip: border-box; color: var(--om-fg); border-bottom: 1px solid var(--om-track); min-height: ${Math.max(48, s.controlHeight + 2 * s.sm)}px; padding: ${s.xxs}px ${s.sm}px; border-radius: ${R}px ${R}px 0 0; }
-headerbar.flat, headerbar:backdrop { background: ${chromeBg}; }
-toolbarview > .top-bar, toolbarview > .bottom-bar, actionbar > revealer > box { background: ${chromeBg}; background-clip: border-box; }
-toolbarview > .top-bar.raised { box-shadow: none; border-bottom: 1px solid var(--om-track); }
-toolbarview > .bottom-bar.raised { box-shadow: none; border-top: 1px solid var(--om-track); }
-frame, frame > border, .frame { border: 1px solid var(--om-normal-border); border-radius: ${R}px; }
-scrolledwindow, viewport, scrolledwindow.frame, list.boxed-list frame, list.boxed-list .frame, frame.flat, .frame.flat { border: none; border-radius: ${R}px; }
-undershoot.top, undershoot.bottom, undershoot.left, undershoot.right { background: none; }
-.card { background: var(--om-normal-fill); color: var(--om-fg); border-radius: ${R}px; ${bPlain} }
-.card:hover.activatable { background: var(--om-hover-fill); }
-
-/* Floating surfaces: popups, menus, tooltips, dialogs, toasts, banners */
-popover, popover.background { background: transparent; border: none; }
-popover > contents, popover.background > contents { background: var(--om-popup-bg); color: var(--om-popup-fg); border-radius: ${R}px; padding: ${s.hairline}px; ${bPopupThin} }
-popover.menu > contents { background: var(--om-menu-bg); color: var(--om-menu-fg); padding: ${s.hairline}px; }
-popover.menu box.vertical { padding: 0; margin: 0; }
-popover > arrow, popover.background > arrow, popover.menu > arrow { background: transparent; border: none; border-image: none; min-height: 0; min-width: 0; margin: 0; padding: 0; }
-tooltip, tooltip.background { background: var(--om-tooltip-bg); color: var(--om-tooltip-fg); border-radius: ${R}px; padding: ${s.controlPaddingY}px ${s.controlPaddingX}px; font-size: ${f.bodySmall}px; ${bTip} }
-tooltip > box { padding: 0; }
-toast { background: var(--om-popup-bg); color: var(--om-popup-fg); border-radius: ${R}px; ${bPopupThin} }
-floating-sheet > dimming { background: var(--om-scrim); }
-dialog.alert > sheet, dialog sheet, floating-sheet > sheet.background, sheet, sheet.background, window.messagedialog, dialog.floating > sheet, window.dialog.message { background: var(--om-bg); border-radius: ${R}px; ${bDialog} }
-dialog.alert .message-area .heading, window.messagedialog .title { font-size: ${f.title}px; font-weight: bold; }
-dialog.alert .response-area > button, window.messagedialog .dialog-action-area > button { border-radius: 0; font-size: ${f.caption}px; }
-dialog.alert .response-area > button.suggested { background: var(--om-selected-fill); color: var(--om-selected-text); font-weight: bold; }
-dialog.alert .response-area > button.destructive { background: transparent; color: var(--om-urgent); border-color: var(--om-urgent-border); }
-dialog.alert .response-area > button.destructive:hover, dialog.alert .response-area > button.destructive:focus-visible { background: var(--om-urgent-fill); border-color: var(--om-urgent); }
-banner > revealer > widget, infobar > revealer > box { background: var(--om-normal-fill); color: var(--om-fg); border: none; }
-infobar > revealer > box { padding: ${s.md}px ${s.rowPaddingX}px; }
-infobar.info > revealer > box { border-left: 2px solid var(--om-accent); }
-infobar.warning > revealer > box { border-left: 2px solid var(--om-warning); }
-infobar.error > revealer > box { border-left: 2px solid var(--om-urgent); }
-
-/* Layer 2: Controls — omarchy-ui foreground glass */
-button { min-height: ${btnMinH}px; min-width: ${btnMinW}px; padding: ${s.controlPaddingY}px ${s.controlPaddingX}px; border-radius: ${R}px; background: var(--om-normal-fill); color: var(--om-fg); font-weight: normal; ${bNormal} }
-button.flat, headerbar button:not(.suggested-action):not(.destructive-action), toolbarview > .bottom-bar button:not(.suggested-action):not(.destructive-action), .toolbar button, button.image-button.flat, actionbar button, searchbar button, popover button.flat, .linked.flat button, menubutton.flat > button, calendar > header > button { background: transparent; ${bNone} }
-button:hover, button:focus-visible, button.flat:hover, button.flat:focus-visible, headerbar button:not(.suggested-action):not(.destructive-action):hover, headerbar button:not(.suggested-action):not(.destructive-action):focus-visible, toolbarview > .bottom-bar button:not(.suggested-action):not(.destructive-action):hover, toolbarview > .bottom-bar button:not(.suggested-action):not(.destructive-action):focus-visible, .toolbar button:hover, actionbar button:hover, menubutton.flat > button:hover, calendar > header > button:hover { background: var(--om-hover-fill); ${bHover} }
-button:checked, togglebutton:checked, button.flat:checked, headerbar button:not(.suggested-action):not(.destructive-action):checked, toolbarview > .bottom-bar button:not(.suggested-action):not(.destructive-action):checked, .toolbar button:checked, popover button.flat:checked, button.suggested-action, button.default { background: var(--om-selected-fill); color: var(--om-selected-text); font-weight: bold; ${bSelected} }
-button:checked:hover, button:checked:focus-visible, button.suggested-action:hover, button.suggested-action:focus-visible, headerbar button:not(.suggested-action):not(.destructive-action):checked:hover, headerbar button:not(.suggested-action):not(.destructive-action):checked:focus-visible, toolbarview > .bottom-bar button:not(.suggested-action):not(.destructive-action):checked:hover, toolbarview > .bottom-bar button:not(.suggested-action):not(.destructive-action):checked:focus-visible { background: var(--om-hover-fill); ${bHover} }
-button:active, button:checked:active, button.flat:active, headerbar button:not(.suggested-action):not(.destructive-action):active, toolbarview > .bottom-bar button:not(.suggested-action):not(.destructive-action):active { background: var(--om-pressed); }
-button:disabled { background: transparent; color: var(--om-faint); }
-button.destructive-action { background: transparent; color: var(--om-urgent); border-style: solid; border-color: var(--om-urgent-border); border-image: none; }
-button.destructive-action:hover, button.destructive-action:focus-visible { background: var(--om-urgent-fill); border-color: var(--om-urgent); }
-button.circular, button.pill, menubutton.circular > button, menubutton.pill > button, menubutton.suggested-action, menubutton.opaque, menubutton.card > button { border-radius: ${R}px; }
-button.image-button { min-width: ${btnMinH}px; padding-left: ${s.controlPaddingY}px; padding-right: ${s.controlPaddingY}px; }
-windowcontrols > button, windowcontrols > button.image-button { min-width: ${s.controlHeight - 2 * Math.round(reserve[0])}px; min-height: ${s.controlHeight - 2 * Math.round(reserve[0])}px; padding: 0; margin: 0 ${s.xxs}px; border-radius: ${r}px; }
-windowcontrols > button > image { background: none; padding: 0; border-radius: 0; }
-.linked > button, .linked > button:first-child, .linked > button:last-child, .linked > entry, .linked > entry:first-child, .linked > entry:last-child, .linked > spinbutton, .linked > spinbutton:first-child, .linked > spinbutton:last-child, .linked > menubutton > button, .linked > dropdown > button { border-radius: ${R}px; }
-.linked:not(.vertical) > button:not(:first-child):not(.combo), .linked:not(.vertical) > menubutton:not(:first-child) > button, .linked:not(.vertical) > entry:not(:first-child), .linked:not(.vertical) > spinbutton:not(:first-child), .linked:not(.vertical) > dropdown:not(:first-child), .linked:not(.vertical) > combobox:not(:first-child) { margin-left: ${s.md}px; }
-.linked.vertical > button:not(:first-child), .linked.vertical > menubutton:not(:first-child) > button, .linked.vertical > entry:not(:first-child), .linked.vertical > spinbutton:not(:first-child), .linked.vertical > dropdown:not(:first-child), .linked.vertical > combobox:not(:first-child) { margin-top: ${s.md}px; }
-splitbutton, toggle-group, toggle-group > toggle, toggle-group.round, toggle-group.round toggle { border-radius: ${R}px; }
-toggle-group.flat { background: transparent; box-shadow: none; }
-splitbutton > button, splitbutton > button:hover, splitbutton > button:focus-visible, splitbutton > button:checked, splitbutton > button:active, splitbutton > button:disabled { border-right-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
-splitbutton > menubutton > button { border-top-left-radius: 0; border-bottom-left-radius: 0; }
-splitbutton > separator { min-width: 0; background: transparent; }
-colorswatch, colorswatch > overlay, colorswatch.top, colorswatch.top > overlay, colorswatch.bottom, colorswatch.bottom > overlay, colorswatch.left, colorswatch.right, colorswatch#add-color-button > overlay, button.color > colorswatch:only-child, button.color > colorswatch:only-child > overlay { border-radius: ${r}px; }
-menubutton > button > box > arrow, dropdown arrow, combobox arrow, expander-widget > title > expander { color: var(--om-fg-darker-12); }
-
-/* Inputs: bordered at rest */
-entry, spinbutton, passwordentry, searchentry, .entry { min-height: ${entryH}px; padding: 0 ${s.controlPaddingX}px; border-radius: ${R}px; background: var(--om-normal-fill); color: var(--om-fg); caret-color: var(--om-fg); ${bNormal} }
-headerbar entry { padding: 0 ${s.md}px; }
-headerbar entry + label, headerbar label + entry { margin-left: ${s.md}px; }
-entry:hover, spinbutton:hover, searchentry:hover, passwordentry:hover, .entry:hover { background: var(--om-hover-fill); ${bHover} }
-entry:focus-within, spinbutton:focus-within, searchentry:focus-within, passwordentry:focus-within, .entry:focus-within { background: var(--om-focus-fill); ${bFocus} }
-entry:disabled, spinbutton:disabled { color: var(--om-faint); }
-text > placeholder, entry > text > placeholder, entry placeholder { color: var(--om-faint); opacity: 1; }
-entry image, searchentry image { color: var(--om-dim); }
-entry button, passwordentry button, searchentry button, row.entry button,
-entry button:hover, entry button:focus-visible, entry button:active, entry button:disabled,
-passwordentry button:hover, passwordentry button:focus-visible, passwordentry button:active, passwordentry button:disabled,
-searchentry button:hover, searchentry button:focus-visible, searchentry button:active, searchentry button:disabled,
-row.entry button:hover, row.entry button:focus-visible, row.entry button:active, row.entry button:disabled { border: none; border-image: none; background: transparent; min-height: 0; padding: 0 ${s.sm}px; }
-entry button:hover, passwordentry button:hover, searchentry button:hover, row.entry button:hover { background: var(--om-hover-fill); }
-entry button:active, passwordentry button:active, searchentry button:active, row.entry button:active { background: var(--om-pressed); }
-spinbutton { padding: 0; }
-spinbutton > text { padding: 0 ${s.controlPaddingX}px; border: none; background: transparent; }
-spinbutton.vertical > text { padding: ${s.controlPaddingY}px ${s.xs}px; min-height: ${entryH}px; }
-spinbutton > button, spinbutton > button.image-button,
-spinbutton > button:hover, spinbutton > button:focus-visible, spinbutton > button:active, spinbutton > button:checked, spinbutton > button:disabled,
-spinbutton > button.image-button:hover, spinbutton > button.image-button:focus-visible, spinbutton > button.image-button:active, spinbutton > button.image-button:checked, spinbutton > button.image-button:disabled { border: none; border-image: none; background: transparent; min-width: ${s.controlHeight - 2 * nb - 2}px; min-height: 0; padding: 0; border-radius: ${r}px; margin: ${nb}px; }
-spinbutton.vertical > button, spinbutton.vertical > button.image-button { min-width: ${s.controlHeight - 2 * nb - 2}px; min-height: ${s.controlHeight - 2 * nb - 2}px; }
-spinbutton > button:hover, spinbutton > button.image-button:hover { background: var(--om-hover-fill); }
-spinbutton > button:active, spinbutton > button.image-button:active { background: var(--om-pressed); }
-combobox, combobox > box.linked { border: none; background: transparent; }
-combobox > box.linked:not(.vertical) > button.combo:not(:first-child), combobox > .linked:not(.vertical) > button.combo:not(:first-child) { margin-left: 0; }
-combobox > box.linked > entry:not(:only-child), combobox > .linked > entry:not(:only-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-combobox > box.linked > entry:focus-within + button.combo, combobox > .linked > entry:focus-within + button.combo { background: var(--om-focus-fill); ${bFocus} }
-combobox > box.linked > entry + button.combo, combobox > box.linked > entry + button.combo:hover, combobox > box.linked > entry + button.combo:focus-visible, combobox > box.linked > entry + button.combo:checked, combobox > box.linked > entry + button.combo:active, combobox > box.linked > entry + button.combo:disabled,
-combobox > box.linked > entry:focus-within + button.combo, combobox > box.linked > entry:focus-within + button.combo:hover, combobox > box.linked > entry:focus-within + button.combo:focus-visible, combobox > box.linked > entry:focus-within + button.combo:checked, combobox > box.linked > entry:focus-within + button.combo:active,
-combobox > .linked > entry + button.combo, combobox > .linked > entry + button.combo:hover, combobox > .linked > entry + button.combo:focus-visible, combobox > .linked > entry + button.combo:checked, combobox > .linked > entry + button.combo:active, combobox > .linked > entry + button.combo:disabled,
-combobox > .linked > entry:focus-within + button.combo, combobox > .linked > entry:focus-within + button.combo:hover, combobox > .linked > entry:focus-within + button.combo:focus-visible, combobox > .linked > entry:focus-within + button.combo:checked, combobox > .linked > entry:focus-within + button.combo:active { border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
-textview, textview > text { background: transparent; color: var(--om-fg); caret-color: var(--om-fg); }
-textview.view, .frame > textview { background: var(--om-normal-fill); border-radius: ${R}px; ${bNormal} padding: ${s.controlPaddingY}px ${s.controlPaddingX}px; }
-textview.view:focus-within, textview.view:focus, .frame > textview:focus-within, .frame > textview:focus { background: var(--om-focus-fill); ${bFocus} }
-frame textview.view, frame textview.view:focus-within, frame textview.view:focus,
-list.boxed-list textview.view, list.boxed-list textview.view:focus-within, list.boxed-list textview.view:focus,
-.card textview.view, .card textview.view:focus-within, .card textview.view:focus { border: none; border-image: none; border-radius: 0; }
-
-/* Switch, Check, Radio */
-switch { min-width: ${trackW - 2 * nb}px; min-height: ${trackH - 2 * nb}px; padding: 0; border-radius: ${swR}px; background: var(--om-normal-fill); border: ${nb}px solid var(--om-normal-border); border-image: none; }
-switch:checked { background: var(--om-selected-fill); border-color: ${selBorderCss}; }
-switch > slider { min-width: ${knob}px; min-height: ${knob}px; margin: ${Math.max(0, knobInset - nb)}px; border-radius: ${knobR}px; background: var(--om-knob-off); border: none; }
-switch:checked > slider { background: var(--om-selected-text); }
-switch > image { color: transparent; }
-switch:hover, switch:focus-visible { outline: 1px solid var(--om-hover-border); outline-offset: ${swRingOffset}px; }
-switch:disabled { opacity: 0.5; }
-
-check, radio { min-width: ${box - 2 * nb}px; min-height: ${box - 2 * nb}px; margin: 0 ${s.rowGap}px 0 0; padding: 0; background: var(--om-normal-fill); color: var(--om-accent); -gtk-icon-size: ${Math.round(box * 0.85)}px; border: ${nb}px solid var(--om-normal-border); border-image: none; border-radius: ${r}px; }
-radio { border-radius: 50%; }
-check:checked, radio:checked, check:indeterminate { background: var(--om-selected-fill); border-color: ${chkBorderCss}; color: var(--om-accent); }
-check:hover, radio:hover, checkbutton:hover check, checkbutton:hover radio, checkbutton:focus-visible check, checkbutton:focus-visible radio { background: var(--om-hover-fill); border-color: var(--om-hover-border); }
-check:disabled, radio:disabled { background: transparent; color: var(--om-faint); border-color: var(--om-track); }
-checkbutton { padding: 0; border-radius: ${r}px; }
-checkbutton > label { margin-left: 0; }
-
-/* Scale, ProgressBar, Scrollbar */
-scale { padding: ${Math.floor((Math.max(space(22), sliderKnob + s.md) - sliderTrack) / 2)}px ${Math.floor(sliderKnob / 2)}px; min-height: ${sliderTrack}px; }
-scale > trough { min-height: ${sliderTrack}px; min-width: ${sliderTrack}px; border-radius: ${Math.floor(sliderTrack / 2)}px; background: var(--om-selected-fill); border: none; }
-scale > trough > highlight { background: var(--om-fg); border-radius: ${Math.floor(sliderTrack / 2)}px; border: none; margin: 0; min-height: ${sliderTrack}px; }
-scale > trough > fill { background: transparent; }
-scale > trough > slider { min-width: ${sliderKnob - 2 * ring}px; min-height: ${sliderKnob - 2 * ring}px; margin: -${Math.floor((sliderKnob - sliderTrack) / 2)}px; border-radius: 50%; background: var(--om-fg); border: ${ring}px solid var(--om-popup-bg); }
-scale > marks > mark > indicator { background: var(--om-popup-bg); min-width: ${Math.max(1, space(2))}px; min-height: ${sliderTrack + space(4)}px; }
-scale value { color: var(--om-dim); font-size: ${f.bodySmall}px; }
-
-progressbar > trough, levelbar > trough { min-height: ${s.meterThickness}px; border-radius: ${meterR}px; background: var(--om-track); border: none; padding: 0; }
-progressbar > trough > progress, progressbar > trough > progress.left, progressbar > trough > progress.right, progressbar > trough > progress.top, progressbar > trough > progress.bottom { min-height: ${s.meterThickness}px; border-radius: ${meterR}px; background: var(--om-accent); border: none; margin: 0; }
-levelbar > trough > block { border: none; border-radius: ${meterR}px; }
-levelbar > trough > block.filled { background: var(--om-fg); border-radius: ${meterR}px; }
-levelbar > trough > block.empty { background: transparent; }
-levelbar > trough > block.low { background: var(--om-warning); }
-levelbar > trough > block.high, levelbar > trough > block.full { background: var(--om-success); }
-progressbar > text { color: var(--om-dim); font-size: ${f.caption}px; }
-
-scrollbar { background: transparent; border: none; }
-scrollbar > range > trough { background: var(--om-track); border-radius: ${r}px; min-width: ${s.scrollbarThickness}px; min-height: ${s.scrollbarThickness}px; }
-scrollbar > range > trough > slider { background: var(--om-normal-border); border-radius: ${r}px; min-width: ${s.scrollbarThickness}px; min-height: ${s.scrollbarThickness}px; margin: 0; border: none; }
-scrollbar.vertical > range > trough > slider { min-height: ${Math.max(s.scrollbarThickness, space(24))}px; }
-scrollbar.horizontal > range > trough > slider { min-width: ${Math.max(s.scrollbarThickness, space(24))}px; }
-scrollbar > range > trough > slider:hover, scrollbar > range > trough > slider:active { background: var(--om-dim); }
-scrollbar.overlay-indicator:not(.hovering) > range > trough { background: transparent; }
-scrollbar.overlay-indicator.vertical:not(.hovering) > range > trough > slider { min-width: ${Math.max(2, Math.floor(s.scrollbarThickness / 2))}px; }
-scrollbar.overlay-indicator.horizontal:not(.hovering) > range > trough > slider { min-height: ${Math.max(2, Math.floor(s.scrollbarThickness / 2))}px; }
-
-/* Layer 3: Lists, Menus, Tabs, Sidebars, Calendar */
-list, listview, columnview, gridview, treeview { background: transparent; color: var(--om-fg); border: none; }
-list.boxed-list, listview.boxed-list, list.content, list.boxed-list-separate > row { background: var(--om-normal-fill); color: var(--om-fg); border-radius: ${R}px; ${bPlain} }
-list > row, listview > row, gridview > child, columnview > listview > row, flowbox > flowboxchild { border-radius: ${R}px; padding: 0; min-height: ${s.popupRowHeight}px; background: transparent; border: none; }
-list.boxed-list > row, list.boxed-list > row:first-child, list.boxed-list > row:last-child, list.boxed-list > row:only-child, list.content > row, list.content > row:first-child, list.content > row:last-child, list.content > row:only-child { border-radius: 0; border-bottom: 1px solid var(--om-track); padding: ${s.md}px ${s.rowPaddingX}px; }
-list.boxed-list > row:last-child, list.content > row:last-child { border-bottom: none; }
-list.boxed-list > row.entry, list.content > row.entry { margin: ${s.xxs}px 0; ${bNone} }
-list.boxed-list > row.entry:hover, list.content > row.entry:hover { ${bHover} }
-list.boxed-list > row.entry:focus-within, list.content > row.entry:focus-within { ${bFocus} }
-list > row:hover, listview > row:hover, gridview > child:hover, flowbox > flowboxchild:hover, list > row:focus-visible, listview > row:focus-visible, gridview > child:focus-visible, flowbox > flowboxchild:focus-visible { background: var(--om-hover-fill); }
-list > row:selected, listview > row:selected, gridview > child:selected, flowbox > flowboxchild:selected, columnview > listview > row:selected { background: var(--om-selected-fill); color: var(--om-selected-text); }
-list > row:active, listview > row:active, flowbox > flowboxchild:active { background: var(--om-pressed); }
-row.expander list.nested { background: transparent; }
-row.expander list.nested > row { border: none; }
-row .title, row label.title { font-weight: normal; font-size: ${f.body}px; }
-row.property .subtitle { color: var(--om-fg); }
-row.property .title { color: var(--om-dim); }
-preferencesgroup > box > label.heading, .preferences-group-title, stacksidebar row label { font-size: ${f.caption}px; }
-preferencesgroup .header label.heading, preferencesgroup .header .heading, preferencesgroup > box > box > label.heading { color: var(--om-dim); font-weight: bold; font-size: ${f.caption}px; }
-columnview > header > button { background: transparent; border: none; border-image: none; color: var(--om-dim); font-weight: bold; font-size: ${f.caption}px; border-bottom: 1px solid var(--om-track); }
-columnview > header > button:hover { background: var(--om-hover-fill); color: var(--om-fg); }
-
-popover.menu modelbutton, popover.menu menuitem, popover modelbutton { min-height: ${s.popupRowHeight}px; padding: 0 ${s.controlPaddingX}px; border-radius: ${R}px; color: var(--om-popup-fg); background: transparent; }
-popover.menu modelbutton:hover, popover.menu modelbutton:selected, popover.menu modelbutton:focus-visible, popover modelbutton:hover, popover.menu menuitem:hover { background: var(--om-accent-fill); color: var(--om-hover-text); }
-popover.menu modelbutton:active { background: var(--om-pressed); }
-popover.menu check, popover.menu radio { background: transparent; border: none; border-image: none; color: var(--om-accent); }
-popover.menu separator { margin: ${s.xxs}px 0; }
-popover.menu accelerator, modelbutton accelerator { color: var(--om-dim); }
-dropdown > popover listview > row, combobox popover row { min-height: ${s.popupRowHeight}px; padding: 0 ${s.controlPaddingX}px; border-radius: ${R}px; }
-dropdown > popover listview > row:selected { background: transparent; color: var(--om-popup-fg); }
-dropdown > popover listview > row:hover, dropdown > popover listview > row:focus-visible { background: var(--om-accent-fill); }
-dropdown > button, combobox > button, combobox > box > button.combo { min-height: ${entryH}px; padding: 0 ${s.controlGap}px 0 ${s.controlPaddingX}px; }
-dropdown > button:checked, combobox > button:checked, combobox > box > button.combo:checked, dropdown > button:checked:hover, combobox > button:checked:hover, combobox > box > button.combo:checked:hover { background: var(--om-focus-fill); color: var(--om-fg); font-weight: normal; ${bFocus} }
-dropdown:disabled arrow, combobox:disabled arrow { color: var(--om-faint); }
-dropdown > popover check, dropdown > popover row image { color: var(--om-accent); }
-
-notebook, notebook.frame, notebook > header, notebook > stack { background: transparent; border: none; padding: 0; }
-notebook > header.top { border-bottom: 1px solid var(--om-track); }
-notebook > header.bottom { border-top: 1px solid var(--om-track); }
-notebook > header.left { border-right: 1px solid var(--om-track); }
-notebook > header.right { border-left: 1px solid var(--om-track); }
-notebook > header > tabs { margin: 0; padding: 0; }
-notebook > header > tabs > tab, stackswitcher > button, stackswitcher > button:active, stackswitcher > button:disabled, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action), headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):active, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):disabled, viewswitcher button, viewswitcher button:active, viewswitcher button:disabled, headerbar viewswitcher button:not(.suggested-action):not(.destructive-action), headerbar viewswitcher button:not(.suggested-action):not(.destructive-action):active, headerbar viewswitcher button:not(.suggested-action):not(.destructive-action):disabled, inline-view-switcher > toggle-group > toggle, inline-view-switcher > toggle-group > toggle:active, inline-view-switcher > toggle-group > toggle:disabled, toggle-group.flat > toggle, toggle-group.flat > toggle:active, toggle-group.flat > toggle:disabled, tabbar tab { padding: ${s.controlPaddingY}px ${s.controlPaddingX}px; margin: 0 ${s.xxs}px 0 0; border-radius: ${r}px; background: transparent; color: var(--om-dim); border: none; border-image: none; box-shadow: none; outline: none; min-height: 0; }
-notebook > header > tabs > tab:hover, stackswitcher > button:hover, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):hover, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):focus-visible, viewswitcher button:hover, headerbar viewswitcher button:not(.suggested-action):not(.destructive-action):hover, headerbar viewswitcher button:not(.suggested-action):not(.destructive-action):focus-visible, inline-view-switcher > toggle-group > toggle:hover, inline-view-switcher > toggle-group > toggle:focus-visible, toggle-group.flat > toggle:hover, toggle-group.flat > toggle:focus-visible, tabbar tab:hover { background: var(--om-hover-fill); color: var(--om-fg); border: none; border-image: none; box-shadow: none; outline: none; }
-notebook > header > tabs > tab:checked, stackswitcher > button:checked, stackswitcher > button.toggle:checked, stackswitcher > button:checked:hover, stackswitcher > button:checked:focus-visible, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):checked, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):checked:hover, headerbar stackswitcher > button:not(.suggested-action):not(.destructive-action):checked:focus-visible, viewswitcher button:checked, viewswitcher button.flat:checked, viewswitcher button:checked:hover, viewswitcher button:checked:focus-visible, headerbar viewswitcher button:not(.suggested-action):not(.destructive-action):checked, headerbar viewswitcher button:not(.suggested-action):not(.destructive-action):checked:hover, headerbar viewswitcher button:not(.suggested-action):not(.destructive-action):checked:focus-visible, toolbarview > .bottom-bar viewswitcher button:not(.suggested-action):not(.destructive-action):checked, toolbarview > .bottom-bar viewswitcher button:not(.suggested-action):not(.destructive-action):checked:hover, toolbarview > .bottom-bar viewswitcher button:not(.suggested-action):not(.destructive-action):checked:focus-visible, inline-view-switcher > toggle-group > toggle:checked, inline-view-switcher > toggle-group > toggle:checked:hover, inline-view-switcher > toggle-group > toggle:checked:focus-visible, toggle-group.flat > toggle:checked, toggle-group.flat > toggle:checked:hover, toggle-group.flat > toggle:checked:focus-visible, tabbar tab:selected { color: var(--om-selected-text); font-weight: bold; background: transparent; border: none; border-image: none; outline: none; box-shadow: inset 0 -${s.xxs}px var(--om-accent); }
-
-.navigation-sidebar > row, stacksidebar row, placessidebar row { min-height: ${s.popupRowHeight}px; padding: 0 ${s.controlPaddingX}px; border-radius: ${R}px; }
-.navigation-sidebar > child, .navigation-sidebar > flowboxchild { border-radius: ${R}px; }
-.navigation-sidebar > row:selected, .navigation-sidebar > row:selected .title, .navigation-sidebar > row:selected label, stacksidebar row:selected, stacksidebar row:selected label, placessidebar row:selected, placessidebar row:selected label { background: var(--om-selected-fill); color: var(--om-selected-text); font-weight: bold; }
-.navigation-sidebar > row:selected .title, .navigation-sidebar > row:selected label, stacksidebar row:selected label, placessidebar row:selected label { background: transparent; }
-
-calendar { color: var(--om-fg); border: 1px solid var(--om-normal-border); border-radius: ${R}px; }
-calendar > header { border: none; }
-calendar > grid > label { border-radius: ${r}px; }
-calendar > grid > label.today { color: var(--om-accent); font-weight: bold; box-shadow: none; }
-calendar > grid > label:selected { background: var(--om-selected-fill); color: var(--om-selected-text); border-radius: ${r}px; }
-spinner { color: var(--om-fg); }
-statuspage > scrolledwindow > viewport > box > clamp > box > .title { font-size: ${f.heading}px; }
-statuspage .description { color: var(--om-dim); }
-avatar { background: var(--om-selected-fill); color: var(--om-fg); border-radius: ${R}px; }
-label.osd, .osd, button.osd, .toolbar.osd, video image.osd, searchbar > revealer > box .close { background: var(--om-popup-bg); color: var(--om-popup-fg); border-radius: ${R}px; }
-checkbutton.grouped, checkbutton.selection-mode, checkbutton.selection-mode check, checkbutton.selection-mode radio, shortcut-label, shortcut-label .keycap, tabbar tab button.image-button, dnd tab, dnd tab button.image-button, tabthumbnail, tabthumbnail .card picture, tabthumbnail button, tabthumbnail button > image, view-switcher-sidebar .indicator, indicatorbin > indicator, indicatorbin > mask, .view:selected, .view:selected:focus, textview > text:selected, iconview:selected, window.about .main-page .app-version, dialog.about .main-page .app-version { border-radius: ${r}px; }
-menubar > item:hover, menubar > item:selected { background: var(--om-hover-fill); border-radius: ${R}px; }
-
-/* libomarchy-gtk-1 kit widget guards (prevent PRIORITY_USER rules from clobbering Omarchy* widgets) */
-omarchy-text-field > text, omarchy-number-field text, omarchy-text-area textview, omarchy-text-area textview > text, omarchy-password-field > text, omarchy-search-field > text { background: transparent; color: var(--om-fg); caret-color: var(--om-fg); font-size: ${f.body}px; padding: 0; border: none; border-image: none; min-height: 0; }
-omarchy-text-field > text > placeholder, omarchy-password-field > text > placeholder, omarchy-search-field > text > placeholder, omarchy-text-area placeholder { color: var(--om-faint); }
-omarchy-text-field selection, omarchy-number-field selection, omarchy-text-area selection, omarchy-password-field selection, omarchy-search-field selection { background-color: var(--om-selection); color: var(--om-fg); }
-omarchy-number-field text { color: var(--om-fg); }
-omarchy-popup, popover.omarchy-popup > contents { background: transparent; border: none; border-image: none; padding: 0; border-radius: 0; }
-popover.omarchy-popup { background: transparent; }
-popover.omarchy-popup > arrow { background: transparent; border: none; border-image: none; min-height: 0; min-width: 0; }
-`;
+    const ctx = {
+        R,
+        r,
+        fam,
+        chrome_bg: chromeBg,
+        f_body: f.body,
+        f_bodySmall: f.bodySmall,
+        f_caption: f.caption,
+        f_subtitle: f.subtitle,
+        f_title: f.title,
+        f_heading: f.heading,
+        f_display: f.display,
+        s_hairline: s.hairline,
+        s_xxs: s.xxs,
+        s_xs: s.xs,
+        s_sm: s.sm,
+        s_md: s.md,
+        s_rowGap: s.rowGap,
+        s_rowPaddingX: s.rowPaddingX,
+        s_controlGap: s.controlGap,
+        s_controlPaddingX: s.controlPaddingX,
+        s_controlPaddingY: s.controlPaddingY,
+        s_popupRowHeight: s.popupRowHeight,
+        s_meterThickness: s.meterThickness,
+        s_scrollbarThickness: s.scrollbarThickness,
+        header_min_h: Math.max(48, s.controlHeight + 2 * s.sm),
+        win_ctrl_size: s.controlHeight - 2 * Math.round(reserve[0]),
+        spin_btn_size: s.controlHeight - 2 * nb - 2,
+        btn_min_h: btnMinH,
+        btn_min_w: btnMinW,
+        entry_h: entryH,
+        nb,
+        b_normal: bNormal,
+        b_hover: bHover,
+        b_focus: bFocus,
+        b_none: bNone,
+        b_selected: bSelected,
+        b_popup_thin: bPopupThin,
+        b_tip: bTip,
+        b_plain: bPlain,
+        b_dialog: bDialog,
+        sw_track_w: trackW - 2 * nb,
+        sw_track_h: trackH - 2 * nb,
+        sw_r: swR,
+        knob,
+        sw_knob_margin: Math.max(0, knobInset - nb),
+        knob_r: knobR,
+        sel_border_css: selBorderCss,
+        sw_ring_offset: swRingOffset,
+        chk_size: box - 2 * nb,
+        chk_icon_size: Math.round(box * 0.85),
+        chk_border_css: chkBorderCss,
+        scale_pad_y: space(8),
+        slider_knob_half: Math.floor(sliderKnob / 2),
+        slider_track: sliderTrack,
+        slider_track_half: Math.floor(sliderTrack / 2),
+        slider_knob_inner: sliderKnob - 2 * ring,
+        slider_knob_margin: Math.floor((sliderKnob - sliderTrack) / 2),
+        ring,
+        mark_w: space(1),
+        mark_h: space(4),
+        meter_r: meterR,
+        space_24: space(24),
+        sb_thin: Math.max(2, Math.floor(s.scrollbarThickness / 2)),
+    };
+    return renderCssDir(CSS_GTK4_DIR, ctx);
 }
 
 function lerpBorder(a, b, f) {
@@ -1349,7 +1298,13 @@ function lerpSurface(a, b, f) {
         border: lerpBorder(a.border, b.border, f),
         ...(b.scrim ? {scrim: lerpRgbaHex(a.scrim, b.scrim, f)} : {}),
         ...(b.selectedBackground
-            ? {selectedBackground: lerpRgbaHex(a.selectedBackground, b.selectedBackground, f)}
+            ? {
+                  selectedBackground: lerpRgbaHex(
+                      a.selectedBackground,
+                      b.selectedBackground,
+                      f
+                  ),
+              }
             : {}),
         ...(b.selectedText
             ? {selectedText: lerpRgbaHex(a.selectedText, b.selectedText, f)}
@@ -1465,41 +1420,20 @@ class ThemeController {
         this._fromState = null;
         this._lastStateJson = null;
         this._lastStructureCss = null;
-        this._nativeTheme = null;
-        this._nativeChangedId = 0;
         this._colorsProvider = null;
         this._structureProvider = null;
-        this._watchProc = null;
-        this._watchCancel = null;
         this._hyprCancel = null;
         this._hyprStream = null;
     }
 
-    init(fallbackCssPath, nativeOmarchy = null) {
+    init(fallbackCssPath) {
         const display = Gdk.Display.get_default();
 
-        // 1. Prefer omarchy-ui's native libomarchy-gtk-1 (via GObject Introspection) when installed
-        if (nativeOmarchy && typeof nativeOmarchy.init === 'function') {
-            this._nativeTheme = nativeOmarchy.init();
-            this._syncFromNative();
-            this._nativeChangedId = this._nativeTheme.connect('changed', () => {
-                this._syncFromNative();
-                this._emit();
-            });
-            return this.state;
-        }
-
-        // 2. Prefer canonical `omarchy-theme` CLI from omarchy-ui when available
-        const omarchyThemeBin = findOmarchyThemeBinary();
-        if (omarchyThemeBin && this._initCanonical(omarchyThemeBin)) {
-            return this.state;
-        }
-
-        // 3. Fallback: standalone TOML/Hyprland/fontconfig resolver + file watches
+        // Resolve the live theme from TOML, Hyprland and fontconfig, then watch them for changes.
         this._reloadFallback(false);
         this._watchFallback();
 
-        // 4. Last-resort static baseline CSS if no live or pinned theme resolved
+        // Last-resort static baseline CSS if no live or pinned theme resolved.
         if (!this._targetState) {
             const baseProvider = new Gtk.CssProvider();
             try {
@@ -1512,7 +1446,10 @@ class ThemeController {
                     );
                 }
             } catch (e) {
-                logError(e, `Failed to load stylesheet from: ${fallbackCssPath}`);
+                logError(
+                    e,
+                    `Failed to load stylesheet from: ${fallbackCssPath}`
+                );
             }
         }
         return this.state;
@@ -1523,8 +1460,17 @@ class ThemeController {
         const display = Gdk.Display.get_default();
         this._structureProvider = new Gtk.CssProvider();
         this._colorsProvider = new Gtk.CssProvider();
+        if (GLib.getenv('OMARCHY_GTK_DEBUG_CSS')) {
+            const onParseError = (_provider, section, error) => {
+                printerr(
+                    `omarchy-gtk css: ${section.to_string()}: ${error.message}\n`
+                );
+            };
+            this._structureProvider.connect('parsing-error', onParseError);
+            this._colorsProvider.connect('parsing-error', onParseError);
+        }
         if (display) {
-            // Same priority as omarchy-ui (gtk/src/omarchy-css.c): above Adwaita, below app/user CSS.
+            // Above Adwaita, below app/user CSS.
             Gtk.StyleContext.add_provider_for_display(
                 display,
                 this._structureProvider,
@@ -1565,10 +1511,6 @@ class ThemeController {
 
     dispose() {
         this._stopFade();
-        if (this._nativeTheme && this._nativeChangedId) {
-            this._nativeTheme.disconnect(this._nativeChangedId);
-            this._nativeChangedId = 0;
-        }
         if (this._coalesceId) {
             GLib.source_remove(this._coalesceId);
             this._coalesceId = 0;
@@ -1578,18 +1520,6 @@ class ThemeController {
             this._hyprCancel = null;
         }
         this._hyprStream = null;
-        if (this._watchCancel) {
-            this._watchCancel.cancel();
-            this._watchCancel = null;
-        }
-        if (this._watchProc) {
-            try {
-                this._watchProc.force_exit();
-            } catch {
-                // Ignore exited process
-            }
-            this._watchProc = null;
-        }
         for (const m of this._monitors) m.cancel();
         this._monitors = [];
         if (this._themeDirMonitor) {
@@ -1607,125 +1537,6 @@ class ThemeController {
                 logError(e, 'Theme subscriber error');
             }
         }
-    }
-
-    _syncFromNative() {
-        const t = this._nativeTheme;
-        const fg = t.get_color('palette.foreground');
-        const accent = t.get_color('palette.accent');
-        const urgent = t.get_color('palette.urgent');
-        const success = t.get_color('palette.success');
-        const toHex = (rgba, fb) =>
-            rgba
-                ? rgbaHex({
-                      r: rgba.red * 255,
-                      g: rgba.green * 255,
-                      b: rgba.blue * 255,
-                      a: rgba.alpha,
-                  })
-                : fb;
-        const family =
-            typeof t.get_font_family === 'function'
-                ? t.get_font_family()
-                : null;
-        const sp = (name, fb) =>
-            typeof t.get_spacing === 'function'
-                ? (t.get_spacing(name) || fb)
-                : fb;
-        const tr = (key, fb) =>
-            typeof t.translate === 'function'
-                ? (t.translate(key, fb) || fb)
-                : fb;
-        this._current = {
-            source: 'libomarchy-gtk-1',
-            revision: Number(t.revision || 0),
-            themeName: t.theme_name || 'live',
-            mode: t.dark ? 'dark' : 'light',
-            radius: t.radius ?? 0,
-            reduceMotion: Boolean(t.reduce_motion),
-            fontFamily: family || 'monospace',
-            foregroundHex: toHex(fg, '#cacccc'),
-            accentHex: toHex(accent, '#cacccc'),
-            urgentHex: toHex(urgent, '#a55555'),
-            successHex: toHex(success, '#7f9f6f'),
-            spacing: {
-                xxs: sp('xxs', DEFAULT_SPACING.xxs),
-                xs: sp('xs', DEFAULT_SPACING.xs),
-                sm: sp('sm', DEFAULT_SPACING.sm),
-                md: sp('md', DEFAULT_SPACING.md),
-                lg: sp('lg', DEFAULT_SPACING.lg),
-                labelGap: sp('labelGap', DEFAULT_SPACING.labelGap),
-                controlGap: sp('controlGap', DEFAULT_SPACING.controlGap),
-                rowGap: sp('rowGap', DEFAULT_SPACING.rowGap),
-                rowPaddingX: sp('rowPaddingX', DEFAULT_SPACING.rowPaddingX),
-                panelGap: sp('panelGap', DEFAULT_SPACING.panelGap),
-                panelPadding: sp('panelPadding', DEFAULT_SPACING.panelPadding),
-                popupPadding: sp('popupPadding', DEFAULT_SPACING.popupPadding),
-            },
-            strings: {
-                'common.cancel': tr('common.cancel', DEFAULT_STRINGS['common.cancel']),
-                'common.confirm': tr('common.confirm', DEFAULT_STRINGS['common.confirm']),
-                'common.search': tr('common.search', DEFAULT_STRINGS['common.search']),
-            },
-        };
-    }
-
-    _initCanonical(binPath) {
-        const initialRaw = runStdout([binPath, '--state']);
-        if (!initialRaw) return false;
-        try {
-            const initialState = JSON.parse(initialRaw);
-            this._applyState(initialState, 'omarchy-theme', false);
-        } catch (e) {
-            logError(e, 'Failed to parse initial omarchy-theme --state output');
-            return false;
-        }
-
-        try {
-            this._watchCancel = new Gio.Cancellable();
-            this._watchProc = Gio.Subprocess.new(
-                [binPath, '--watch', '--state'],
-                Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE
-            );
-            const stream = new Gio.DataInputStream({
-                base_stream: this._watchProc.get_stdout_pipe(),
-            });
-            let first = true;
-            const readNext = () => {
-                stream.read_line_async(
-                    GLib.PRIORITY_DEFAULT,
-                    this._watchCancel,
-                    (src, res) => {
-                        try {
-                            const [lineBytes] = src.read_line_finish_utf8(res);
-                            if (lineBytes === null) return;
-                            const trimmed = lineBytes.trim();
-                            if (trimmed) {
-                                if (first) {
-                                    first = false;
-                                } else {
-                                    try {
-                                        const nextState = JSON.parse(trimmed);
-                                        this._applyState(nextState, 'omarchy-theme', true);
-                                    } catch (err) {
-                                        logError(err, 'Failed to parse omarchy-theme watch line');
-                                    }
-                                }
-                            }
-                            readNext();
-                        } catch (err) {
-                            if (!err.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) {
-                                logError(err, 'omarchy-theme watch stream ended');
-                            }
-                        }
-                    }
-                );
-            };
-            readNext();
-        } catch (e) {
-            logError(e, 'Failed to start omarchy-theme --watch --state');
-        }
-        return true;
     }
 
     _stopFade() {
@@ -1767,6 +1578,9 @@ class ThemeController {
         const structureCss = buildStructureCss(state);
         if (structureCss !== this._lastStructureCss) {
             this._lastStructureCss = structureCss;
+            if (GLib.getenv('OMARCHY_GTK_DUMP_CSS')) {
+                print(structureCss);
+            }
             try {
                 this._structureProvider.load_from_string(structureCss);
             } catch (e) {
@@ -1777,30 +1591,39 @@ class ThemeController {
         this._stopFade();
         const themeDuration = Number(tk.motion?.theme ?? 280);
         const reduceMotion = Boolean(tk.reduceMotion);
-        const canFade = animate && hadInitial && !reduceMotion && themeDuration > 0 && onScreen;
+        const canFade =
+            animate &&
+            hadInitial &&
+            !reduceMotion &&
+            themeDuration > 0 &&
+            onScreen;
 
         if (canFade) {
             this._fromState = onScreen;
             this._fadeStartUs = GLib.get_monotonic_time();
             const curve = tk.motion?.ease || [0.25, 0.1, 0.25, 1.0];
-            this._fadeId = GLib.timeout_add(GLib.PRIORITY_HIGH_IDLE + 10, 16, () => {
-                const x =
-                    (GLib.get_monotonic_time() - this._fadeStartUs) /
-                    (Math.max(1, themeDuration) * 1000);
-                if (x >= 1) {
-                    this._fadeId = 0;
-                    this._paintState = this._targetState;
+            this._fadeId = GLib.timeout_add(
+                GLib.PRIORITY_HIGH_IDLE + 10,
+                16,
+                () => {
+                    const x =
+                        (GLib.get_monotonic_time() - this._fadeStartUs) /
+                        (Math.max(1, themeDuration) * 1000);
+                    if (x >= 1) {
+                        this._fadeId = 0;
+                        this._paintState = this._targetState;
+                        this._loadColorsCss(this._paintState);
+                        return GLib.SOURCE_REMOVE;
+                    }
+                    this._paintState = lerpTokensState(
+                        this._fromState,
+                        this._targetState,
+                        cubicBezier(curve, x)
+                    );
                     this._loadColorsCss(this._paintState);
-                    return GLib.SOURCE_REMOVE;
+                    return GLib.SOURCE_CONTINUE;
                 }
-                this._paintState = lerpTokensState(
-                    this._fromState,
-                    this._targetState,
-                    cubicBezier(curve, x)
-                );
-                this._loadColorsCss(this._paintState);
-                return GLib.SOURCE_CONTINUE;
-            });
+            );
         } else {
             this._paintState = state;
             this._loadColorsCss(state);
@@ -1811,8 +1634,13 @@ class ThemeController {
     }
 
     _loadColorsCss(state) {
+        const css = buildColorsCss(state);
+        if (GLib.getenv('OMARCHY_GTK_DUMP_CSS') && !this._dumpedColors) {
+            this._dumpedColors = true;
+            print(css);
+        }
         try {
-            this._colorsProvider.load_from_string(buildColorsCss(state));
+            this._colorsProvider.load_from_string(css);
         } catch (e) {
             logError(e, 'Failed to apply colors CSS');
         }
@@ -1828,7 +1656,9 @@ class ThemeController {
             this._emit();
             return;
         }
-        const source = GLib.getenv('OMARCHY_UI_THEME_DIR') ? 'fixture' : 'live-toml';
+        const source = GLib.getenv('OMARCHY_GTK_THEME_DIR')
+            ? 'fixture'
+            : 'live-toml';
         this._applyState(resolved, source, animate);
     }
 
@@ -1839,23 +1669,29 @@ class ThemeController {
         }
         const home = GLib.get_home_dir();
         const themeDir =
-            GLib.getenv('OMARCHY_UI_THEME_DIR') ||
-            GLib.build_filenamev([home, '.local', 'state', 'omarchy', 'current', 'theme']);
+            GLib.getenv('OMARCHY_GTK_THEME_DIR') ||
+            GLib.build_filenamev([
+                home,
+                '.local',
+                'state',
+                'omarchy',
+                'current',
+                'theme',
+            ]);
         if (!GLib.file_test(themeDir, GLib.FileTest.IS_DIR)) return;
         try {
-            this._themeDirMonitor = Gio.File.new_for_path(themeDir).monitor_directory(
-                Gio.FileMonitorFlags.NONE,
-                null
-            );
+            this._themeDirMonitor = Gio.File.new_for_path(
+                themeDir
+            ).monitor_directory(Gio.FileMonitorFlags.NONE, null);
             this._themeDirMonitor.connect('changed', () => scheduleReload());
         } catch {
-            // Ignore unwatcheable optional directory
+            // Ignore unwatcheable optional directory.
         }
     }
 
     _watchFallback() {
         const home = GLib.get_home_dir();
-        const pinnedDir = GLib.getenv('OMARCHY_UI_THEME_DIR');
+        const pinnedDir = GLib.getenv('OMARCHY_GTK_THEME_DIR');
         const stateHome =
             GLib.getenv('XDG_STATE_HOME') ||
             GLib.build_filenamev([home, '.local', 'state']);
@@ -1869,7 +1705,12 @@ class ThemeController {
                   GLib.build_filenamev([configHome, 'omarchy']),
                   GLib.build_filenamev([configHome, 'fontconfig']),
                   GLib.build_filenamev([configHome, 'hypr']),
-                  GLib.build_filenamev([stateHome, 'omarchy', 'toggles', 'hypr']),
+                  GLib.build_filenamev([
+                      stateHome,
+                      'omarchy',
+                      'toggles',
+                      'hypr',
+                  ]),
               ];
 
         const scheduleReload = (rearmTheme = false) => {
@@ -1879,7 +1720,8 @@ class ThemeController {
                 150,
                 () => {
                     this._coalesceId = 0;
-                    if (rearmTheme) this._armThemeDirWatch(() => scheduleReload(false));
+                    if (rearmTheme)
+                        this._armThemeDirWatch(() => scheduleReload(false));
                     this._reloadFallback(true);
                     return GLib.SOURCE_REMOVE;
                 }
@@ -1897,7 +1739,7 @@ class ThemeController {
                 monitor.connect('changed', () => scheduleReload(isCurrent));
                 this._monitors.push(monitor);
             } catch {
-                // Ignore unwatcheable optional directories
+                // Ignore unwatcheable optional directories.
             }
         }
         if (!pinnedDir) {
@@ -1920,9 +1762,12 @@ class ThemeController {
                             this._hyprCancel,
                             (src, res) => {
                                 try {
-                                    const [lineBytes] = src.read_line_finish_utf8(res);
+                                    const [lineBytes] =
+                                        src.read_line_finish_utf8(res);
                                     if (lineBytes === null) return;
-                                    if (lineBytes.startsWith('configreloaded>>')) {
+                                    if (
+                                        lineBytes.startsWith('configreloaded>>')
+                                    ) {
                                         scheduleReload(false);
                                     }
                                     readNext();

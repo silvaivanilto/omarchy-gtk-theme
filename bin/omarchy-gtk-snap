@@ -1,0 +1,39 @@
+#!/bin/bash
+# Render a headless PNG snapshot of the showcase app via gtk4-broadwayd.
+# Usage: bin/omarchy-gtk-snap <out.png> [page] [theme-dir]
+set -euo pipefail
+
+if [[ $# -lt 1 ]]; then
+  echo "Usage: $0 <out.png> [welcome|buttons|inputs|lists|containers|dialogs|misc] [theme-dir]" >&2
+  exit 2
+fi
+
+OUT_PNG="$1"
+PAGE="${2:-}"
+THEME_DIR="${3:-}"
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+BROADWAY_BIN="$(command -v gtk4-broadwayd || command -v broadwayd || true)"
+if [[ -z $BROADWAY_BIN ]]; then
+  echo "omarchy-gtk-snap: gtk4-broadwayd not found" >&2
+  exit 1
+fi
+
+PORT=$((18000 + RANDOM % 10000))
+DISPLAY_NUM=":${PORT}"
+"$BROADWAY_BIN" --port="$PORT" "$DISPLAY_NUM" >/dev/null 2>&1 &
+BD_PID=$!
+trap 'kill "$BD_PID" 2>/dev/null || true' EXIT
+
+sleep 0.15
+
+export GDK_BACKEND=broadway
+export BROADWAY_DISPLAY="$DISPLAY_NUM"
+export OMARCHY_GTK_SNAP="$OUT_PNG"
+[[ -n $PAGE ]] && export OMARCHY_GTK_SNAP_PAGE="$PAGE"
+[[ -n $THEME_DIR ]] && export OMARCHY_GTK_THEME_DIR="$THEME_DIR"
+
+cd "$ROOT_DIR"
+exec gjs -m src/main.js

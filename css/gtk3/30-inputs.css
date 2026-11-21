@@ -1,0 +1,48 @@
+/* Inputs */
+entry, spinbutton { background-image: none; background-color: {{normal_fill}}; color: {{fg}}; caret-color: {{fg}}; {{b_normal}} border-radius: {{R}}px; min-height: {{entry_h}}px; padding: 0 {{s_controlPaddingX}}px; }
+headerbar entry { padding: 0 {{s_md}}px; }
+headerbar entry + label, headerbar label + entry { margin-left: {{s_md}}px; }
+entry:hover, spinbutton:hover { background-color: {{hover_fill}}; {{b_hover}} }
+entry:focus, spinbutton:focus { background-color: {{focus_fill}}; {{b_focus}} }
+entry:disabled, spinbutton:disabled { color: {{faint}}; background-color: transparent; {{b_normal}} }
+entry placeholder, spinbutton placeholder, textview placeholder { color: {{faint}}; opacity: 1; }
+entry > image { color: {{dim}}; }
+entry button, entry button:hover, entry button:focus, entry button:active, entry button:checked, entry button:disabled { border: none; border-image: none; background: transparent; min-height: 0; padding: 0 {{s_xs}}px; }
+entry button:hover, entry button:focus { background-color: {{hover_fill}}; }
+entry button:active { background-color: {{pressed}}; }
+entry progress, entry progress:backdrop { background-color: transparent; border: none; border-bottom: 2px solid {{accent}}; border-radius: 0; margin: 2px 0; }
+spinbutton { padding: 0; }
+spinbutton > entry, spinbutton > entry:hover, spinbutton > entry:focus, spinbutton > entry:disabled { border: none; border-image: none; background: transparent; min-height: 0; padding: 0 {{s_controlPaddingX}}px; }
+spinbutton.vertical > entry, spinbutton.vertical > entry:hover, spinbutton.vertical > entry:focus, spinbutton.vertical > entry:disabled { padding: {{s_controlPaddingY}}px {{s_xs}}px; min-height: {{entry_h}}px; }
+spinbutton > button, spinbutton > button:hover, spinbutton > button:focus, spinbutton > button:active, spinbutton > button:checked, spinbutton > button:checked:hover, spinbutton > button:checked:focus, spinbutton > button:disabled { border: none; border-image: none; background: transparent; min-width: {{spin_btn_size}}px; min-height: 0; padding: 0; margin: {{nb}}px; border-radius: {{r}}px; }
+spinbutton.vertical > button { min-width: {{spin_btn_size}}px; min-height: {{spin_btn_size}}px; }
+spinbutton > button:disabled { color: {{faint}}; }
+spinbutton > button:hover { background-color: {{hover_fill}}; }
+spinbutton > button:active { background-color: {{pressed}}; }
+
+combobox, combobox > box.linked { border: none; background: transparent; }
+menubutton arrow, combobox arrow { color: {{chevron}}; }
+menubutton:disabled arrow, combobox button.combo:disabled arrow { color: {{faint}}; }
+combobox button.combo, headerbar combobox button.combo { background-color: {{normal_fill}}; {{b_normal}} padding: 0 {{s_controlGap}}px 0 {{s_controlPaddingX}}px; min-height: {{entry_h}}px; }
+combobox button.combo:hover, headerbar combobox button.combo:hover { background-color: {{hover_fill}}; {{b_hover}} }
+combobox button.combo:focus, headerbar combobox button.combo:focus, combobox button.combo:checked, headerbar combobox button.combo:checked, combobox button.combo:checked:hover, headerbar combobox button.combo:checked:hover, combobox button.combo:checked:focus, headerbar combobox button.combo:checked:focus { background-color: {{focus_fill}}; color: {{fg}}; font-weight: normal; {{b_focus}} }
+combobox button.combo:disabled, headerbar combobox button.combo:disabled { background-image: none; background-color: transparent; color: {{faint}}; {{b_normal}} }
+combobox > box.linked:not(.vertical) > button:not(:first-child), combobox > .linked:not(.vertical) > button:not(:first-child) { margin-left: 0; }
+combobox > box.linked > entry:not(:only-child), combobox > .linked > entry:not(:only-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+combobox > box.linked > entry:hover + button.combo, combobox > .linked > entry:hover + button.combo, combobox > box.linked > entry:hover + button.combo:hover, combobox > .linked > entry:hover + button.combo:hover { background-color: {{hover_fill}}; {{b_hover}} }
+combobox > box.linked > entry:focus + button.combo, combobox > .linked > entry:focus + button.combo { background-color: {{focus_fill}}; {{b_focus}} }
+combobox > box.linked > entry + button.combo, combobox > box.linked > entry + button.combo:hover, combobox > box.linked > entry + button.combo:focus, combobox > box.linked > entry + button.combo:checked, combobox > box.linked > entry + button.combo:active, combobox > box.linked > entry + button.combo:disabled,
+combobox > box.linked > entry:hover + button.combo, combobox > box.linked > entry:hover + button.combo:hover,
+combobox > box.linked > entry:focus + button.combo, combobox > box.linked > entry:focus + button.combo:hover, combobox > box.linked > entry:focus + button.combo:focus, combobox > box.linked > entry:focus + button.combo:checked, combobox > box.linked > entry:focus + button.combo:active,
+combobox > .linked > entry + button.combo, combobox > .linked > entry + button.combo:hover, combobox > .linked > entry + button.combo:focus, combobox > .linked > entry + button.combo:checked, combobox > .linked > entry + button.combo:active, combobox > .linked > entry + button.combo:disabled,
+combobox > .linked > entry:hover + button.combo, combobox > .linked > entry:hover + button.combo:hover,
+combobox > .linked > entry:focus + button.combo, combobox > .linked > entry:focus + button.combo:hover, combobox > .linked > entry:focus + button.combo:focus, combobox > .linked > entry:focus + button.combo:checked, combobox > .linked > entry:focus + button.combo:active { border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+
+textview, textview text, textview.view text, textview.view:backdrop text { background-color: transparent; color: {{fg}}; caret-color: {{fg}}; }
+textview border { background-color: {{bg}}; color: {{dim}}; }
+textview.view, textview.view:backdrop { background-color: {{normal_fill}}; {{b_normal}} border-radius: {{R}}px; padding: {{s_controlPaddingY}}px {{s_controlPaddingX}}px; }
+textview.view:focus { background-color: {{focus_fill}}; {{b_focus}} }
+textview.view:disabled { background-color: transparent; color: {{faint}}; }
+frame textview.view, frame textview.view:focus, frame textview.view:backdrop,
+list.boxed-list textview.view, list.boxed-list textview.view:focus, list.boxed-list textview.view:backdrop,
+.card textview.view, .card textview.view:focus, .card textview.view:backdrop { border: none; border-image: none; border-radius: 0; }

@@ -7,7 +7,6 @@ import importlib.machinery
 import importlib.util
 import json
 import os
-import subprocess
 import tempfile
 import time
 import unittest
@@ -16,8 +15,8 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 APPLY_PATH = ROOT / "bin" / "omarchy-gtk-apply"
-OMARCHY_UI_ROOT = ROOT.parent / "omarchy-ui"
-FIXTURES_DIR = OMARCHY_UI_ROOT / "fixtures" / "themes"
+FIXTURES_DIR = ROOT / "tests" / "fixtures" / "themes"
+EXPECTED_DIR = ROOT / "tests" / "fixtures" / "expected"
 
 _loader = importlib.machinery.SourceFileLoader("omarchy_gtk_apply", str(APPLY_PATH))
 _spec = importlib.util.spec_from_loader("omarchy_gtk_apply", _loader)
@@ -47,9 +46,9 @@ GTK3_MARKERS = (
 
 def theme_env(theme_dir: Path, rounding: int, reduce_motion: bool = False) -> mock._patch_dict:
     """Pin the token sources to a fixture theme for the duration of a `with` block."""
-    env = {"OMARCHY_UI_THEME_DIR": str(theme_dir), "OMARCHY_UI_ROUNDING": str(rounding)}
+    env = {"OMARCHY_GTK_THEME_DIR": str(theme_dir), "OMARCHY_GTK_ROUNDING": str(rounding)}
     if reduce_motion:
-        env["OMARCHY_UI_REDUCE_MOTION"] = "1"
+        env["OMARCHY_GTK_REDUCE_MOTION"] = "1"
     return mock.patch.dict(os.environ, env)
 
 
@@ -108,7 +107,7 @@ class ApplyTests(unittest.TestCase):
                 '[popups]\nbackground = "rgba(10, 20, 30, 0.5)"\n'
             )
             with theme_env(tdir, 0, reduce_motion=True):
-                st = mod.fallback_state()
+                st = mod.resolve_state()
             controls = st["tokens"]["controls"]
             self.assertEqual(controls["normal"]["fill"][:7], "#aabbcc")
             self.assertEqual(controls["normal"]["border"]["widths"], [1, 1, 2, 1])
@@ -119,10 +118,8 @@ class ApplyTests(unittest.TestCase):
 
     def test_apply_and_uninstall_in_temp_config(self) -> None:
         theme_dir = FIXTURES_DIR / "tokyo-night"
-        if not theme_dir.is_dir():
-            self.skipTest("no omarchy-ui fixtures")
         with tempfile.TemporaryDirectory() as tmp, theme_env(theme_dir, 8):
-            st = mod.fallback_state()
+            st = mod.resolve_state()
             gtk4_dir = Path(tmp) / "gtk-4.0"
             gtk3_dir = Path(tmp) / "gtk-3.0"
             mod.apply_state(st, gtk4_dir, gtk3_dir, "test", quiet=True)
@@ -137,10 +134,59 @@ class ApplyTests(unittest.TestCase):
             mod.update_import_block(gtk4_dir / "gtk.css", "", uninstall=True)
             self.assertFalse((gtk4_dir / "gtk.css").exists())
 
+    def test_syncs_font_icons_and_color_scheme_to_settings_ini(self) -> None:
+        theme_dir = FIXTURES_DIR / "tokyo-night"
+        with tempfile.TemporaryDirectory() as tmp, theme_env(theme_dir, 0), mock.patch.dict(
+            os.environ, {"OMARCHY_GTK_ICON_THEME": "Adwaita", "OMARCHY_GTK_FONT_FAMILY": "Test Mono"}
+        ):
+            gtk4_dir = Path(tmp) / "gtk-4.0"
+            gtk4_dir.mkdir()
+            (gtk4_dir / "settings.ini").write_text("[Settings]\ngtk-decoration-layout=:\n")
+            mod.apply_state(mod.resolve_state(), gtk4_dir, Path(tmp) / "gtk-3.0", "test", quiet=True)
+            ini = (gtk4_dir / "settings.ini").read_text()
+            self.assertIn("gtk-font-name=Test Mono 9", ini)
+            self.assertIn("gtk-icon-theme-name=Adwaita", ini)
+            self.assertIn("gtk-application-prefer-dark-theme=1", ini)
+            self.assertIn("gtk-decoration-layout=:", ini)
+            mod.sync_gtk_settings_ini(gtk4_dir, None)
+            self.assertEqual((gtk4_dir / "settings.ini").read_text().strip(), "[Settings]\ngtk-decoration-layout=:")
+
+    def test_sync_symbolic_folder_icons_for_yaru_theme(self) -> None:
+        if not Path("/usr/share/icons/Yaru-blue-dark/index.theme").is_file():
+            self.skipTest("Yaru-blue-dark not installed")
+        theme_dir = FIXTURES_DIR / "tokyo-night"
+        with tempfile.TemporaryDirectory() as tmp, theme_env(theme_dir, 0), mock.patch.dict(
+            os.environ, {"OMARCHY_GTK_ICON_THEME": "Yaru-blue-dark"}
+        ):
+            data_home = Path(tmp)
+            st = mod.resolve_state()
+            self.assertTrue(mod.sync_symbolic_folder_icons(st, data_home, uninstall=False))
+            for sub in ("16x16/places", "24x24/places", "48x48/places"):
+                self.assertTrue((data_home / "icons/Yaru-blue-dark" / sub / "folder.svg").is_file(), sub)
+                self.assertTrue((data_home / "icons/Yaru-blue-dark" / sub / "user-home-symbolic.svg").is_file(), sub)
+                self.assertTrue((data_home / "icons/Yaru-blue-dark" / sub / "inode-directory.svg").is_file(), sub)
+                self.assertTrue((data_home / "icons/Yaru-blue-dark" / sub / "folder-open.svg").is_file(), sub)
+            self.assertTrue(mod.sync_symbolic_folder_icons(st, data_home, uninstall=True))
+            self.assertFalse((data_home / "icons/Yaru-blue-dark").exists())
+
+    def test_desktop_settings_matches_icon_theme_to_mode(self) -> None:
+        if not Path("/usr/share/icons/Yaru-blue-dark/index.theme").is_file():
+            self.skipTest("Yaru-blue-dark not installed")
+        dark_st = {
+            "iconTheme": "Yaru-blue",
+            "tokens": {"mode": "dark", "font": {"resolvedFamily": "monospace", "body": 12}},
+        }
+        light_st = {
+            "iconTheme": "Yaru-blue-dark",
+            "tokens": {"mode": "light", "font": {"resolvedFamily": "monospace", "body": 12}},
+        }
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("OMARCHY_GTK_ICON_THEME", None)
+            self.assertEqual(mod.desktop_settings(dark_st)["gtk-icon-theme-name"], "Yaru-blue-dark")
+            self.assertEqual(mod.desktop_settings(light_st)["gtk-icon-theme-name"], "Yaru-blue")
+
     def test_gtk3_css_parses_and_covers_controls(self) -> None:
         themes = fixture_themes()
-        if not themes:
-            self.skipTest("no omarchy-ui fixtures")
         try:
             import gi
 
@@ -153,9 +199,9 @@ class ApplyTests(unittest.TestCase):
             for rounding in (0, 8):
                 ctx = f"{theme_dir.name} r={rounding}"
                 with theme_env(theme_dir, rounding):
-                    css3 = mod.generate_gtk3_css(mod.fallback_state())
-                    lo_css = mod.generate_libreoffice_css(mod.fallback_state())
-                    xp_css = mod.generate_xdg_portal_css(mod.fallback_state())
+                    css3 = mod.generate_gtk3_css(mod.resolve_state())
+                    lo_css = mod.generate_libreoffice_css(mod.resolve_state())
+                    xp_css = mod.generate_xdg_portal_css(mod.resolve_state())
                 self.assertIn("toolbutton", lo_css, f"{ctx} libreoffice css empty")
                 self.assertNotIn(":focus-within", lo_css)
                 for marker in GTK3_MARKERS:
@@ -190,8 +236,6 @@ class ApplyTests(unittest.TestCase):
 
     def test_gtk3_state_specificity_invariants(self) -> None:
         tokyo = FIXTURES_DIR / "tokyo-night"
-        if not tokyo.is_dir():
-            self.skipTest("no omarchy-ui fixtures")
         try:
             import gi
 
@@ -201,7 +245,7 @@ class ApplyTests(unittest.TestCase):
             self.skipTest("GTK 3 GI bindings not available")
 
         with theme_env(tokyo, 8):
-            css3 = mod.generate_gtk3_css(mod.fallback_state())
+            css3 = mod.generate_gtk3_css(mod.resolve_state())
         self.assertIn("border-radius: 0; font-size:", css3)
 
         provider = Gtk.CssProvider()
@@ -259,46 +303,33 @@ class ApplyTests(unittest.TestCase):
 
     def test_style_css_matches_tokyo_night_gtk4_baseline(self) -> None:
         tokyo = FIXTURES_DIR / "tokyo-night"
-        if not tokyo.is_dir():
-            self.skipTest("no omarchy-ui fixtures")
         with theme_env(tokyo, 0):
-            generated = mod.generate_gtk4_css(mod.fallback_state())
+            generated = mod.generate_gtk4_css(mod.resolve_state())
         baseline = (ROOT / "src" / "style.css").read_text(encoding="utf-8")
         self.assertEqual(generated, baseline)
 
-    def test_parity_with_core_omarchy_theme(self) -> None:
-        core_bin = mod.find_omarchy_theme()
-        themes = fixture_themes()
-        if not core_bin or not themes:
-            self.skipTest("omarchy-theme binary or fixtures not available")
-        for theme_dir in themes:
+    def test_tokens_match_reference_snapshots(self) -> None:
+        """Resolved tokens must equal the snapshots stored in tests/fixtures/expected."""
+        for theme_dir in fixture_themes():
+            expected = json.loads((EXPECTED_DIR / f"{theme_dir.name}.json").read_text())
             for radius in (0, 8):
-                env = dict(os.environ)
-                env["OMARCHY_UI_THEME_DIR"] = str(theme_dir)
-                env["OMARCHY_UI_ROUNDING"] = str(radius)
-                env["OMARCHY_UI_REDUCE_MOTION"] = "1"
-                res = subprocess.run([core_bin, "--state"], env=env, capture_output=True, text=True, check=True)
-                core = json.loads(res.stdout)
-
                 with theme_env(theme_dir, radius, reduce_motion=True):
-                    fb = mod.fallback_state()
-
+                    tokens = mod.resolve_state()["tokens"]
+                ref = expected[str(radius)]
                 ctx = f"{theme_dir.name} r={radius}"
-                ct = core["tokens"]
-                ft = fb["tokens"]
-                self.assertEqual(ft["mode"], ct["mode"], ctx)
-                self.assertEqual(ft["radius"], ct["radius"], ctx)
-                self.assertEqual(ft["palette"], ct["palette"], ctx)
-                self.assertEqual(ft["roles"], ct["roles"], ctx)
-                for fk, fv in ft["font"].items():
-                    self.assertEqual(fv, ct["font"][fk], f"{ctx} font.{fk}")
-                for sk, sv in ft["spacing"].items():
-                    self.assertEqual(sv, ct["spacing"][sk], f"{ctx} spacing.{sk}")
-                for st_name in ("normal", "hover", "focus", "selected", "pressed", "selection"):
-                    self.assertEqual(ft["controls"][st_name], ct["controls"][st_name], f"{ctx} controls.{st_name}")
-                for surf_name in ("popups", "tooltip", "menu"):
-                    for k, v in ft["surfaces"][surf_name].items():
-                        self.assertEqual(v, ct["surfaces"][surf_name][k], f"{ctx} surfaces.{surf_name}.{k}")
+                for key in ("mode", "radius", "palette", "roles"):
+                    self.assertEqual(tokens[key], ref[key], f"{ctx} {key}")
+                for key, value in tokens["font"].items():
+                    if key == "resolvedFamily":  # depends on the machine's fontconfig
+                        continue
+                    self.assertEqual(value, ref["font"][key], f"{ctx} font.{key}")
+                for key, value in tokens["spacing"].items():
+                    self.assertEqual(value, ref["spacing"][key], f"{ctx} spacing.{key}")
+                for name in ("normal", "hover", "focus", "selected", "pressed", "selection"):
+                    self.assertEqual(tokens["controls"][name], ref["controls"][name], f"{ctx} controls.{name}")
+                for name in ("popups", "tooltip", "menu"):
+                    for key, value in tokens["surfaces"][name].items():
+                        self.assertEqual(value, ref["surfaces"][name][key], f"{ctx} surfaces.{name}.{key}")
 
 
 if __name__ == "__main__":

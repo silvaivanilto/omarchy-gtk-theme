@@ -54,7 +54,9 @@ export const InputsPage = GObject.registerClass(
                             show_peek_icon: true,
                         })
                     ),
-                    createWidgetRow('Search Entry', searchEntry, {expand: true}),
+                    createWidgetRow('Search Entry', searchEntry, {
+                        expand: true,
+                    }),
                 ])
             );
 

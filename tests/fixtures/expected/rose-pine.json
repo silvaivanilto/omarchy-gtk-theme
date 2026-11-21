@@ -1,0 +1,340 @@
+{
+    "0": {
+        "controls": {
+            "focus": {
+                "border": {
+                    "color": "#57527940",
+                    "gradient": null,
+                    "widths": [1, 1, 1, 1]
+                },
+                "fill": "#57527914",
+                "text": "#575279ff"
+            },
+            "hover": {
+                "border": {
+                    "color": "#57527940",
+                    "gradient": null,
+                    "widths": [1, 1, 1, 1]
+                },
+                "fill": "#57527914",
+                "text": "#575279ff"
+            },
+            "normal": {
+                "border": {
+                    "color": "#57527966",
+                    "gradient": null,
+                    "widths": [1, 1, 1, 1]
+                },
+                "fill": "#5752790a",
+                "text": "#575279ff"
+            },
+            "pressed": {"fill": "#57527938"},
+            "selected": {
+                "border": {
+                    "color": "#575279ff",
+                    "gradient": null,
+                    "widths": [0, 0, 0, 0]
+                },
+                "fill": "#5752792e",
+                "text": "#575279ff"
+            },
+            "selection": {"fill": "#57527959"}
+        },
+        "font": {
+            "baseSize": 12,
+            "body": 12,
+            "bodySmall": 11,
+            "caption": 10,
+            "display": 24,
+            "displayLarge": 28,
+            "family": "monospace",
+            "heading": 16,
+            "icon": 14,
+            "iconLarge": 18,
+            "iconSmall": 11,
+            "subtitle": 13,
+            "title": 14
+        },
+        "mode": "light",
+        "palette": {
+            "accent": "#56949fff",
+            "background": "#faf4edff",
+            "foreground": "#575279ff",
+            "muted": "#cecacdff",
+            "success": "#286983ff",
+            "urgent": "#b4637aff",
+            "warning": "#ea9d34ff"
+        },
+        "radius": 0,
+        "roles": {
+            "scrim": "#faf4ed80",
+            "textDim": "#9893a5ff",
+            "textFaint": "#cecacdff",
+            "track": "#5752791f"
+        },
+        "spacing": {
+            "controlGap": 8,
+            "controlHeight": 28,
+            "controlPaddingX": 10,
+            "controlPaddingY": 6,
+            "dropdownWidth": 240,
+            "hairline": 1,
+            "huge": 18,
+            "inputPaddingY": 7,
+            "labelGap": 4,
+            "lg": 8,
+            "md": 6,
+            "meterThickness": 6,
+            "numberFieldWidth": 120,
+            "panelGap": 14,
+            "panelPadding": 18,
+            "popupPadding": 14,
+            "popupRowHeight": 28,
+            "rowGap": 8,
+            "rowPaddingX": 12,
+            "scale": 1,
+            "scrollbarThickness": 6,
+            "searchableDropdownWidth": 260,
+            "searchablePopupMinHeight": 220,
+            "sm": 4,
+            "xl": 10,
+            "xs": 3,
+            "xxl": 12,
+            "xxs": 2,
+            "xxxl": 14
+        },
+        "surfaces": {
+            "menu": {
+                "background": "#faf4edff",
+                "border": {
+                    "color": "#575279ff",
+                    "gradient": null,
+                    "widths": [2, 2, 2, 2]
+                },
+                "scrim": "#faf4ed80",
+                "selectedBackground": "#57527914",
+                "selectedBorder": {
+                    "color": "#57527940",
+                    "gradient": null,
+                    "widths": [0, 0, 0, 0]
+                },
+                "selectedText": "#56949fff",
+                "text": "#575279ff"
+            },
+            "notifications": {
+                "background": "#faf4edff",
+                "border": {
+                    "color": "#56949fff",
+                    "gradient": null,
+                    "widths": [2, 2, 2, 2]
+                },
+                "countdown": "#56949fff",
+                "text": "#575279ff"
+            },
+            "polkit": {
+                "accent": "#56949fff",
+                "background": "#faf4edff",
+                "border": {
+                    "color": "#56949fff",
+                    "gradient": null,
+                    "widths": [2, 2, 2, 2]
+                },
+                "borderError": {
+                    "color": "#b4637aff",
+                    "gradient": null,
+                    "widths": [2, 2, 2, 2]
+                },
+                "scrim": "#faf4ed80",
+                "text": "#575279ff",
+                "textError": "#b4637aff"
+            },
+            "popups": {
+                "background": "#faf4edff",
+                "border": {
+                    "color": "#56949fff",
+                    "gradient": null,
+                    "widths": [2, 2, 2, 2]
+                },
+                "text": "#575279ff"
+            },
+            "tooltip": {
+                "background": "#faf4edf7",
+                "border": {
+                    "color": "#575279ff",
+                    "gradient": null,
+                    "widths": [1, 1, 1, 1]
+                },
+                "text": "#575279ff"
+            }
+        }
+    },
+    "8": {
+        "controls": {
+            "focus": {
+                "border": {
+                    "color": "#57527940",
+                    "gradient": null,
+                    "widths": [1, 1, 1, 1]
+                },
+                "fill": "#57527914",
+                "text": "#575279ff"
+            },
+            "hover": {
+                "border": {
+                    "color": "#57527940",
+                    "gradient": null,
+                    "widths": [1, 1, 1, 1]
+                },
+                "fill": "#57527914",
+                "text": "#575279ff"
+            },
+            "normal": {
+                "border": {
+                    "color": "#57527966",
+                    "gradient": null,
+                    "widths": [1, 1, 1, 1]
+                },
+                "fill": "#5752790a",
+                "text": "#575279ff"
+            },
+            "pressed": {"fill": "#57527938"},
+            "selected": {
+                "border": {
+                    "color": "#575279ff",
+                    "gradient": null,
+                    "widths": [0, 0, 0, 0]
+                },
+                "fill": "#5752792e",
+                "text": "#575279ff"
+            },
+            "selection": {"fill": "#57527959"}
+        },
+        "font": {
+            "baseSize": 12,
+            "body": 12,
+            "bodySmall": 11,
+            "caption": 10,
+            "display": 24,
+            "displayLarge": 28,
+            "family": "monospace",
+            "heading": 16,
+            "icon": 14,
+            "iconLarge": 18,
+            "iconSmall": 11,
+            "subtitle": 13,
+            "title": 14
+        },
+        "mode": "light",
+        "palette": {
+            "accent": "#56949fff",
+            "background": "#faf4edff",
+            "foreground": "#575279ff",
+            "muted": "#cecacdff",
+            "success": "#286983ff",
+            "urgent": "#b4637aff",
+            "warning": "#ea9d34ff"
+        },
+        "radius": 8,
+        "roles": {
+            "scrim": "#faf4ed80",
+            "textDim": "#9893a5ff",
+            "textFaint": "#cecacdff",
+            "track": "#5752791f"
+        },
+        "spacing": {
+            "controlGap": 8,
+            "controlHeight": 28,
+            "controlPaddingX": 10,
+            "controlPaddingY": 6,
+            "dropdownWidth": 240,
+            "hairline": 1,
+            "huge": 18,
+            "inputPaddingY": 7,
+            "labelGap": 4,
+            "lg": 8,
+            "md": 6,
+            "meterThickness": 6,
+            "numberFieldWidth": 120,
+            "panelGap": 14,
+            "panelPadding": 18,
+            "popupPadding": 14,
+            "popupRowHeight": 28,
+            "rowGap": 8,
+            "rowPaddingX": 12,
+            "scale": 1,
+            "scrollbarThickness": 6,
+            "searchableDropdownWidth": 260,
+            "searchablePopupMinHeight": 220,
+            "sm": 4,
+            "xl": 10,
+            "xs": 3,
+            "xxl": 12,
+            "xxs": 2,
+            "xxxl": 14
+        },
+        "surfaces": {
+            "menu": {
+                "background": "#faf4edff",
+                "border": {
+                    "color": "#575279ff",
+                    "gradient": null,
+                    "widths": [2, 2, 2, 2]
+                },
+                "scrim": "#faf4ed80",
+                "selectedBackground": "#57527914",
+                "selectedBorder": {
+                    "color": "#57527940",
+                    "gradient": null,
+                    "widths": [0, 0, 0, 0]
+                },
+                "selectedText": "#56949fff",
+                "text": "#575279ff"
+            },
+            "notifications": {
+                "background": "#faf4edff",
+                "border": {
+                    "color": "#56949fff",
+                    "gradient": null,
+                    "widths": [2, 2, 2, 2]
+                },
+                "countdown": "#56949fff",
+                "text": "#575279ff"
+            },
+            "polkit": {
+                "accent": "#56949fff",
+                "background": "#faf4edff",
+                "border": {
+                    "color": "#56949fff",
+                    "gradient": null,
+                    "widths": [2, 2, 2, 2]
+                },
+                "borderError": {
+                    "color": "#b4637aff",
+                    "gradient": null,
+                    "widths": [2, 2, 2, 2]
+                },
+                "scrim": "#faf4ed80",
+                "text": "#575279ff",
+                "textError": "#b4637aff"
+            },
+            "popups": {
+                "background": "#faf4edff",
+                "border": {
+                    "color": "#56949fff",
+                    "gradient": null,
+                    "widths": [2, 2, 2, 2]
+                },
+                "text": "#575279ff"
+            },
+            "tooltip": {
+                "background": "#faf4edf7",
+                "border": {
+                    "color": "#575279ff",
+                    "gradient": null,
+                    "widths": [1, 1, 1, 1]
+                },
+                "text": "#575279ff"
+            }
+        }
+    }
+}

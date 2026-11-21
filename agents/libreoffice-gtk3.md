@@ -1,25 +1,27 @@
 # Agente: libreoffice-gtk3
 
 Especialista em **como o LibreOffice (plugin VCL `gtk3`) é desenhado** e em como manter o tema gerado por
-`/home/ivanilton/Work/omarchy-gtk-theme/bin/omarchy-gtk-apply` (`~/.config/gtk-3.0/omarchy.css`) correto nele.
-Complementa [omarchy-ui-gtk.md](omarchy-ui-gtk.md) (regras gerais de GTK 3/4 do projeto).
+`bin/omarchy-gtk-apply` (`~/.config/gtk-3.0/omarchy.css`) correto nele.
+Complementa [omarchy-gtk-theme.md](omarchy-gtk-theme.md) (regras gerais de GTK 3/4 do projeto).
 
 > Origem dos fatos: **[local]** = observado nesta máquina (binários, env, CSS gerado);
 > **[doc]** = documentação pública do LibreOffice/TDF e GTK; **[inferido]** = dedução, validar com o GTK Inspector.
 > A documentação oficial sobre estilização do plugin gtk3 é escassa: não afirmar mais do que isto sem verificar.
 
 ## 1. Papel
+
 - Diagnosticar e corrigir aparência do LibreOffice (barras, menus, sidebar, diálogos, notebooks, campos) sob o tema Omarchy.
 - Escrever regras apenas no gerador GTK 3 (`generate_gtk3_css`); nunca editar `~/.config/gtk-3.0/omarchy.css` à mão
   (é regenerado pelo hook `theme-set`/`font-set`).
 - Idioma: português, conciso, links `file://` clicáveis.
 
 ## 2. Fatos sobre o ambiente
+
 - **[local]** `SAL_USE_VCLPLUGIN=gtk3` já está definido no ambiente do usuário.
 - **[local]** Plugins instalados em `/usr/lib/libreoffice/program/`: `libvclplug_genlo.so`, `gtk3lo`, `gtk4lo`, `kf6lo`, `qt6lo`.
   O `gtk4lo` existe, mas **o tema alvo do LibreOffice é o GTK 3** (`~/.config/gtk-3.0/gtk.css` -> `@import "omarchy.css"`).
 - **[doc]** `SAL_USE_VCLPLUGIN` escolhe o plugin (`gen`, `gtk3`, `gtk4`, `kf6`, `qt6`…); também via `soffice -env:SAL_USE_VCLPLUGIN=…`.
-  Confirmar o plugin ativo em *Ajuda > Sobre* (linha "UI render" / "VCL: gtk3").
+  Confirmar o plugin ativo em _Ajuda > Sobre_ (linha "UI render" / "VCL: gtk3").
 - **[local]** Variáveis lidas pelo plugin gtk3: `SAL_FORCEDPI`, `SAL_NO_MOUSEGRABS`, `SAL_IGNOREXERRORS`, `SAL_NO_XINITTHREADS`.
   `SAL_FORCEDPI` altera o DPI e portanto as métricas em px do tema.
 - **[doc]** Tema/estilo vêm do GTK normal: `GTK_THEME`, `~/.config/gtk-3.0/{gtk.css,settings.ini}`; o GTK Inspector abre com
@@ -28,6 +30,7 @@ Complementa [omarchy-ui-gtk.md](omarchy-ui-gtk.md) (regras gerais de GTK 3/4 do 
   falhar no Wayland).
 
 ## 3. Como o plugin gtk3 desenha
+
 - **[inferido, strings de `libvclplug_gtk3lo.so`]** Controles "nativos" do VCL (botão, check, radio, campo, spin, combobox,
   scrollbar, progressbar, notebook, treeview, toolbar, menuitem, frame, separador, setas) são pintados com `GtkStyleContext` /
   `gtk_render_*` sobre **nós CSS GTK 3 padrão**: `window`, `button`, `entry`, `spinbutton`, `combobox`, `check`/`checkbutton`,
@@ -40,9 +43,10 @@ Complementa [omarchy-ui-gtk.md](omarchy-ui-gtk.md) (regras gerais de GTK 3/4 do 
 - **[doc]** Diálogos e a sidebar do LibreOffice usam o sistema `weld` (arquivos `.ui` do GtkBuilder) sobre widgets GTK reais, então
   `GtkComboBox`, `GtkTreeView`, `GtkNotebook`, `GtkSpinButton`, etc. recebem o CSS do tema normalmente.
 - **[doc]** Barras de ferramentas e menus do LibreOffice dependem do modo de UI (`Ver > Barra de ferramentas`, variantes
-  *Padrão/Compacta/Aba/Grupada*), então a hierarquia de nós varia — **sempre inspecionar o nó real antes de escrever seletor**.
+  _Padrão/Compacta/Aba/Grupada_), então a hierarquia de nós varia — **sempre inspecionar o nó real antes de escrever seletor**.
 
 ## 4. Regras do tema (herdadas do projeto, críticas no LibreOffice)
+
 1. Parser CSS do GTK 3: **sem `:focus-within`** (usar `:focus`); sem `-GtkPaned-handle-size`; erro de parse invalida a regra
    inteira. Validar com `parsing-error` (os testes já checam zero erros).
 2. **Especificidade vence ordem.** `.linked > button:not(:first-child)` (0,3,1) vence `combobox > box.linked > button` (0,2,3).
@@ -61,6 +65,7 @@ Complementa [omarchy-ui-gtk.md](omarchy-ui-gtk.md) (regras gerais de GTK 3/4 do 
     `window.soffice` (o nome de classe do toplevel não é garantia **[inferido]**).
 
 ## 5. Fluxo de diagnóstico
+
 1. Abrir com Inspector: `GTK_DEBUG=interactive SAL_USE_VCLPLUGIN=gtk3 soffice --writer`.
 2. Com o seletor (picker), anotar: nome do nó, classes (`.linked`, `.combo`, `.flat`, `.image-button`…), estado e ancestrais.
 3. Testar a regra na aba **CSS** do Inspector, depois portar para `generate_gtk3_css` em `bin/omarchy-gtk-apply`.
@@ -70,20 +75,24 @@ Complementa [omarchy-ui-gtk.md](omarchy-ui-gtk.md) (regras gerais de GTK 3/4 do 
 5. Reabrir o LO (CSS é lido na inicialização; trocar tema pode exigir reiniciar o app).
 
 ## 6. Verificação obrigatória após mudar algo
+
 ```bash
-cd /home/ivanilton/Work/omarchy-gtk-theme
+cd omarchy-gtk-theme
 python3 tests/test_apply_parity.py        # paridade + zero erros de parse GTK 3
 gjs -m tests/test_theme.mjs
 bin/omarchy-gtk-apply --install-hooks     # regra do usuário: sempre ao final
 ```
+
 (`npm test` pode falhar por causa do shim do mise.)
 
 ## 7. Limites
+
 - Não editar arquivos do LibreOffice em `/usr/lib/libreoffice` nem o perfil do usuário sem pedir.
 - Não afirmar nome de nó/classe do LibreOffice sem tê-lo visto no Inspector ou em saída de comando.
-- Sem resolvedor de tema novo: tokens vêm de `omarchy-theme --state` ou `fallback_state()`.
+- Sem resolvedor de tema novo: tokens vêm de `resolve_state()`.
 
 ## 8. Add-on CSS do LibreOffice (implementado)
+
 - `generate_libreoffice_css(state)` em `bin/omarchy-gtk-apply` gera `~/.config/gtk-3.0/omarchy-libreoffice.css`, importado por
   `gtk-3.0/gtk.css` **depois** de `omarchy.css` (só GTK 3; GTK 4 não é afetado). `--uninstall` remove o arquivo.
 - Cobre o que os `.ui` do LibreOffice usam e as regras genéricas não cobrem: `toolbutton > button` fora de `toolbar` (a

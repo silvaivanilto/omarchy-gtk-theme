@@ -1,4 +1,5 @@
 import GObject from 'gi://GObject';
+import Gio from 'gi://Gio';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 
@@ -39,7 +40,9 @@ export const ListsPage = GObject.registerClass(
                 listBox.append(label);
             }
 
-            mainBox.append(createPreferencesSection('Simple ListBox', [listBox]));
+            mainBox.append(
+                createPreferencesSection('Simple ListBox', [listBox])
+            );
 
             // Adwaita Action Rows
             const actionGroup = new Adw.PreferencesGroup({
@@ -148,6 +151,42 @@ export const ListsPage = GObject.registerClass(
             }
 
             mainBox.append(createPreferencesSection('Flow Box', [flowBox]));
+
+            // Column View
+            const colStore = Gio.ListStore.new(Gtk.StringObject);
+            for (const line of [
+                'Button|Control|normal',
+                'Entry|Input|focus',
+                'Switch|Toggle|checked',
+                'Popover|Surface|floating',
+            ]) {
+                colStore.append(Gtk.StringObject.new(line));
+            }
+            const colView = new Gtk.ColumnView({
+                model: Gtk.SingleSelection.new(colStore),
+                show_column_separators: false,
+                show_row_separators: true,
+            });
+            ['Widget', 'Category', 'State'].forEach((heading, idx) => {
+                const factory = new Gtk.SignalListItemFactory();
+                factory.connect('setup', (_f, item) => {
+                    item.set_child(
+                        new Gtk.Label({halign: Gtk.Align.START, xalign: 0})
+                    );
+                });
+                factory.connect('bind', (_f, item) => {
+                    const val =
+                        item.get_item().get_string().split('|')[idx] || '';
+                    item.get_child().set_label(val);
+                });
+                const col = new Gtk.ColumnViewColumn({
+                    title: heading,
+                    factory,
+                    expand: idx === 0,
+                });
+                colView.append_column(col);
+            });
+            mainBox.append(createPreferencesSection('Column View', [colView]));
 
             this.set_child(toolbarView);
         }

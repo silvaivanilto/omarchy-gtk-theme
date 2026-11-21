@@ -122,7 +122,7 @@ export const MiscPage = GObject.registerClass(
                 content_fit: Gtk.ContentFit.CONTAIN,
                 height_request: 100,
             });
-            // Set a fallback paintable
+            // Set a fallback paintable.
             picture.set_paintable(
                 Gtk.IconTheme.get_for_display(
                     picture.get_display()
@@ -223,7 +223,9 @@ export const MiscPage = GObject.registerClass(
             viewBox.append(new Gtk.Separator());
             viewBox.append(viewStack);
 
-            mainBox.append(createPreferencesSection('View Switcher', [viewBox]));
+            mainBox.append(
+                createPreferencesSection('View Switcher', [viewBox])
+            );
 
             // Button Content
             const buttonContent = new Adw.ButtonContent({

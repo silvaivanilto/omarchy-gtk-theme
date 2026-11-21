@@ -59,79 +59,15 @@ function testParseColor() {
     assertEq(parseColor('rgb(33ccffee)'), null, 'rgb(8 hex) rejected');
 }
 
-function testSyncFromNativeUsesCamelCaseSpacing() {
-    const requested = [];
-    const mockRgba = (r, g, b, a = 1) => ({red: r / 255, green: g / 255, blue: b / 255, alpha: a});
-    const spacingValues = {
-        xxs: 3,
-        xs: 4,
-        sm: 6,
-        md: 9,
-        lg: 12,
-        labelGap: 7,
-        controlGap: 11,
-        rowGap: 13,
-        rowPaddingX: 19,
-        panelGap: 21,
-        panelPadding: 27,
-        popupPadding: 23,
-    };
-    const mockNative = {
-        revision: 2,
-        theme_name: 'mock-theme',
-        dark: false,
-        radius: 8,
-        reduce_motion: true,
-        get_color: path => {
-            if (path === 'palette.foreground') return mockRgba(17, 34, 51);
-            if (path === 'palette.accent') return mockRgba(68, 85, 102);
-            if (path === 'palette.urgent') return mockRgba(200, 10, 20);
-            if (path === 'palette.success') return mockRgba(20, 200, 30);
-            return null;
-        },
-        get_font_family: () => 'JetBrainsMono Nerd Font',
-        get_spacing: key => {
-            requested.push(key);
-            return spacingValues[key] ?? 0;
-        },
-        translate: (k, fb) => fb,
-    };
-
-    const prevNative = themeController._nativeTheme;
-    const prevCurrent = themeController._current;
-    try {
-        themeController._nativeTheme = mockNative;
-        themeController._syncFromNative();
-        const st = themeController.state;
-        assertEq(st.source, 'libomarchy-gtk-1', 'native source');
-        assertEq(st.spacing.labelGap, 7, 'labelGap read from native');
-        assertEq(st.spacing.controlGap, 11, 'controlGap read from native');
-        assertEq(st.spacing.rowGap, 13, 'rowGap read from native');
-        assertEq(st.spacing.rowPaddingX, 19, 'rowPaddingX read from native');
-        assertEq(st.spacing.panelGap, 21, 'panelGap read from native');
-        assertEq(st.spacing.panelPadding, 27, 'panelPadding read from native');
-        assertEq(st.spacing.popupPadding, 23, 'popupPadding read from native');
-        assert(!requested.some(k => k.includes('-')), 'never asks native get_spacing with kebab-case');
-    } finally {
-        themeController._nativeTheme = prevNative;
-        themeController._current = prevCurrent;
-    }
-}
-
-function testFallbackAndCssParityWithCore() {
+function testResolverAndCssParity() {
     const here = GLib.path_get_dirname(import.meta.url.replace('file://', ''));
     const projectRoot = GLib.path_get_dirname(here);
-    const omarchyUiRoot = GLib.build_filenamev([GLib.path_get_dirname(projectRoot), 'omarchy-ui']);
-    const fixturesRoot = GLib.build_filenamev([omarchyUiRoot, 'fixtures', 'themes']);
-    const coreBin = GLib.build_filenamev([omarchyUiRoot, 'target', 'release', 'omarchy-theme']);
-    if (!GLib.file_test(fixturesRoot, GLib.FileTest.IS_DIR)) {
-        return;
-    }
+    const fixturesRoot = GLib.build_filenamev([projectRoot, 'tests', 'fixtures', 'themes']);
+    const expectedRoot = GLib.build_filenamev([projectRoot, 'tests', 'fixtures', 'expected']);
 
-    const prevDir = GLib.getenv('OMARCHY_UI_THEME_DIR');
-    const prevRound = GLib.getenv('OMARCHY_UI_ROUNDING');
-    const prevReduce = GLib.getenv('OMARCHY_UI_REDUCE_MOTION');
-    const hasCore = GLib.file_test(coreBin, GLib.FileTest.IS_EXECUTABLE);
+    const prevDir = GLib.getenv('OMARCHY_GTK_THEME_DIR');
+    const prevRound = GLib.getenv('OMARCHY_GTK_ROUNDING');
+    const prevReduce = GLib.getenv('OMARCHY_GTK_REDUCE_MOTION');
 
     try {
         const dir = Gio.File.new_for_path(fixturesRoot);
@@ -142,10 +78,14 @@ function testFallbackAndCssParityWithCore() {
             if (info.get_file_type() !== Gio.FileType.DIRECTORY) continue;
             const themeName = info.get_name();
             const themeDir = GLib.build_filenamev([fixturesRoot, themeName]);
+            const [, rawExpected] = GLib.file_get_contents(
+                GLib.build_filenamev([expectedRoot, `${themeName}.json`])
+            );
+            const expectedByRadius = JSON.parse(new TextDecoder().decode(rawExpected));
             for (const radius of [0, 8]) {
-                GLib.setenv('OMARCHY_UI_THEME_DIR', themeDir, true);
-                GLib.setenv('OMARCHY_UI_ROUNDING', String(radius), true);
-                GLib.setenv('OMARCHY_UI_REDUCE_MOTION', '1', true);
+                GLib.setenv('OMARCHY_GTK_THEME_DIR', themeDir, true);
+                GLib.setenv('OMARCHY_GTK_ROUNDING', String(radius), true);
+                GLib.setenv('OMARCHY_GTK_REDUCE_MOTION', '1', true);
                 const st = resolveFallbackState();
                 assert(st !== null, `resolveFallbackState returns state for ${themeName}`);
                 const colorsCss = buildColorsCss(st);
@@ -169,28 +109,23 @@ function testFallbackAndCssParityWithCore() {
                 p1.load_from_string(colorsCss);
                 p2.load_from_string(structureCss);
 
-                if (hasCore) {
-                    const proc = Gio.Subprocess.new([coreBin, '--state'], Gio.SubprocessFlags.STDOUT_PIPE);
-                    const [ok, stdout] = proc.communicate_utf8(null, null);
-                    assert(ok && proc.get_successful(), `omarchy-theme --state succeeded for ${themeName}`);
-                    const core = JSON.parse(stdout);
-                    const ct = core.tokens;
-                    const ft = st.tokens;
-                    assertEq(canonicalJson(ft.palette), canonicalJson(ct.palette), `${themeName} r=${radius} palette`);
-                    assertEq(canonicalJson(ft.roles), canonicalJson(ct.roles), `${themeName} r=${radius} roles`);
-                    for (const k of Object.keys(ft.font)) {
-                        assertEq(ft.font[k], ct.font[k], `${themeName} r=${radius} font.${k}`);
-                    }
-                    for (const k of Object.keys(ft.spacing)) {
-                        assertEq(ft.spacing[k], ct.spacing[k], `${themeName} r=${radius} spacing.${k}`);
-                    }
-                    for (const k of Object.keys(ft.controls)) {
-                        assertEq(
-                            canonicalJson(ft.controls[k]),
-                            canonicalJson(ct.controls[k]),
-                            `${themeName} r=${radius} controls.${k}`
-                        );
-                    }
+                const ct = expectedByRadius[String(radius)];
+                const ft = st.tokens;
+                assertEq(canonicalJson(ft.palette), canonicalJson(ct.palette), `${themeName} r=${radius} palette`);
+                assertEq(canonicalJson(ft.roles), canonicalJson(ct.roles), `${themeName} r=${radius} roles`);
+                for (const k of Object.keys(ft.font)) {
+                    if (k === 'resolvedFamily') continue; // depends on the machine's fontconfig
+                    assertEq(ft.font[k], ct.font[k], `${themeName} r=${radius} font.${k}`);
+                }
+                for (const k of Object.keys(ft.spacing)) {
+                    assertEq(ft.spacing[k], ct.spacing[k], `${themeName} r=${radius} spacing.${k}`);
+                }
+                for (const k of Object.keys(ft.controls)) {
+                    assertEq(
+                        canonicalJson(ft.controls[k]),
+                        canonicalJson(ct.controls[k]),
+                        `${themeName} r=${radius} controls.${k}`
+                    );
                 }
                 checked += 1;
             }
@@ -198,12 +133,12 @@ function testFallbackAndCssParityWithCore() {
         iter.close(null);
         assert(checked > 0, 'checked at least one fixture theme');
     } finally {
-        if (prevDir === null) GLib.unsetenv('OMARCHY_UI_THEME_DIR');
-        else GLib.setenv('OMARCHY_UI_THEME_DIR', prevDir, true);
-        if (prevRound === null) GLib.unsetenv('OMARCHY_UI_ROUNDING');
-        else GLib.setenv('OMARCHY_UI_ROUNDING', prevRound, true);
-        if (prevReduce === null) GLib.unsetenv('OMARCHY_UI_REDUCE_MOTION');
-        else GLib.setenv('OMARCHY_UI_REDUCE_MOTION', prevReduce, true);
+        if (prevDir === null) GLib.unsetenv('OMARCHY_GTK_THEME_DIR');
+        else GLib.setenv('OMARCHY_GTK_THEME_DIR', prevDir, true);
+        if (prevRound === null) GLib.unsetenv('OMARCHY_GTK_ROUNDING');
+        else GLib.setenv('OMARCHY_GTK_ROUNDING', prevRound, true);
+        if (prevReduce === null) GLib.unsetenv('OMARCHY_GTK_REDUCE_MOTION');
+        else GLib.setenv('OMARCHY_GTK_REDUCE_MOTION', prevReduce, true);
     }
 }
 
@@ -263,7 +198,6 @@ function testPagesReactiveSpacing() {
 }
 
 testParseColor();
-testSyncFromNativeUsesCamelCaseSpacing();
-testFallbackAndCssParityWithCore();
+testResolverAndCssParity();
 testPagesReactiveSpacing();
 print('test_theme.mjs: all checks passed');

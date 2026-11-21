@@ -37,7 +37,9 @@ export const ContainersPage = GObject.registerClass(
             hBox.append(new Gtk.Button({label: 'Button 2'}));
             hBox.append(new Gtk.Button({label: 'Button 3'}));
 
-            mainBox.append(createPreferencesSection('Box (Horizontal)', [hBox]));
+            mainBox.append(
+                createPreferencesSection('Box (Horizontal)', [hBox])
+            );
 
             // Frame
             const frame = new Gtk.Frame();

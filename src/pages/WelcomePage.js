@@ -70,7 +70,7 @@ export const WelcomePage = GObject.registerClass(
             mainBox.append(this._titleLabel);
 
             this._descLabel = new Gtk.Label({
-                label: 'GTK4 and Adwaita components aligned with omarchy-ui\n(foreground glass, monospace type, flat surfaces, Hyprland rounding)',
+                label: 'GTK4 and Adwaita components built for Omarchy\n(foreground glass, monospace type, flat surfaces, Hyprland rounding)',
                 halign: Gtk.Align.CENTER,
                 justify: Gtk.Justification.CENTER,
                 wrap: true,
@@ -124,7 +124,7 @@ export const WelcomePage = GObject.registerClass(
             const portableRow = new Adw.ActionRow({
                 title: 'Universal GTK4 CSS + Live Following',
                 subtitle:
-                    'Standalone src/style.css works in any GTK4 binding; uses libomarchy-gtk-1 or live theme files when present',
+                    'Standalone src/style.css works in any GTK4 binding; follows the live Omarchy theme files when present',
             });
             portableRow.add_prefix(
                 new Gtk.Image({
@@ -142,9 +142,9 @@ export const WelcomePage = GObject.registerClass(
             const aboutGroup = this._aboutGroup;
 
             const aboutRow = new Adw.ActionRow({
-                title: 'Reference Alignment',
+                title: 'Design Tokens',
                 subtitle:
-                    'Aligned with omarchy-ui (spec/tokens.md, spec/following.md, and gtk/src/omarchy-css.c). Use the sidebar to inspect how each GTK4 and Adwaita widget renders.',
+                    'Follows the Omarchy design tokens. Use the sidebar to inspect how each GTK4 and Adwaita widget renders.',
             });
             aboutRow.subtitle_lines = 0;
             aboutGroup.add(aboutRow);
@@ -152,7 +152,7 @@ export const WelcomePage = GObject.registerClass(
             const usageRow = new Adw.ActionRow({
                 title: 'Using the Theme',
                 subtitle:
-                    'Copy src/style.css to any GTK4 project (PyGObject, gtk4-rs, C, Vala, GJS), or link libomarchy-gtk-1 from omarchy-ui for full live-fade and kit widgets.',
+                    'Copy src/style.css to any GTK4 project (PyGObject, gtk4-rs, C, Vala, GJS), or run bin/omarchy-gtk-apply to theme every GTK application on the desktop.',
             });
             usageRow.subtitle_lines = 0;
             aboutGroup.add(usageRow);

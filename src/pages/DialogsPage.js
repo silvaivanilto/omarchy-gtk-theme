@@ -149,10 +149,7 @@ export const DialogsPage = GObject.registerClass(
             mainBox.append(
                 createPreferencesSection('Toasts', [
                     createWidgetRow('Simple Toast', toastBtn),
-                    createWidgetRow(
-                        'Toast with Action',
-                        toastWithActionBtn
-                    ),
+                    createWidgetRow('Toast with Action', toastWithActionBtn),
                 ])
             );
 
@@ -166,7 +163,8 @@ export const DialogsPage = GObject.registerClass(
                     developer_name: 'Omarchy Community',
                     version: '1.0.0',
                     website: 'https://omarchy.org',
-                    issue_url: 'https://github.com/bjarneo/omarchy-gtk-theme/issues',
+                    issue_url:
+                        'https://github.com/bjarneo/omarchy-gtk-theme/issues',
                     license_type: Gtk.License.MIT_X11,
                 });
                 aboutDialog.present(this.get_root());

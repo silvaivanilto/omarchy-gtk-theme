@@ -83,7 +83,7 @@ export const MainWindow = GObject.registerClass(
                 css_classes: ['navigation-sidebar'],
             });
 
-            const categories = [
+            this._categories = [
                 {
                     rowTitle: 'Welcome',
                     pageTitle: 'Welcome',
@@ -128,7 +128,7 @@ export const MainWindow = GObject.registerClass(
                 },
             ];
 
-            categories.forEach(category => {
+            this._categories.forEach(category => {
                 const row = new Adw.ActionRow({
                     title: category.rowTitle,
                     activatable: true,
@@ -144,11 +144,12 @@ export const MainWindow = GObject.registerClass(
             });
 
             listBox.connect('row-activated', (_listBox, row) => {
-                const category = categories[row.get_index()];
+                const category = this._categories[row.get_index()];
                 if (category) {
                     this._showPage(category.page, category.pageTitle);
                 }
             });
+            this._sidebarList = listBox;
 
             const scrolledWindow = new Gtk.ScrolledWindow({
                 vexpand: true,
@@ -176,6 +177,17 @@ export const MainWindow = GObject.registerClass(
             this._contentPage.set_child(this._currentPageWidget);
 
             return this._contentPage;
+        }
+
+        showPage(pageId) {
+            const idx = this._categories.findIndex(c => c.page === pageId);
+            if (idx < 0) return false;
+            const cat = this._categories[idx];
+            this._sidebarList.select_row(
+                this._sidebarList.get_row_at_index(idx)
+            );
+            this._showPage(cat.page, cat.pageTitle);
+            return true;
         }
 
         _showPage(pageId, pageTitle) {

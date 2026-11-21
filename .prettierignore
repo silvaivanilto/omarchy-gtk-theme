@@ -6,3 +6,9 @@ build
 *.swp
 *.swo
 *~
+
+# Generated; must stay byte-identical to omarchy-gtk-apply output
+src/style.css
+package-lock.json
+# CSS templates with {{token}} placeholders
+css/

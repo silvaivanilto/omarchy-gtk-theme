@@ -1,0 +1,62 @@
+/* Layer 1: In-window chrome — Omarchy */
+separator { background-color: {{track}}; min-width: 1px; min-height: 1px; border: none; }
+paned.horizontal > separator, paned.horizontal > separator.wide { background-color: transparent; background-image: linear-gradient(to bottom, {{track}}, {{track}}); background-size: 1px 100%; background-position: center; background-repeat: no-repeat; min-width: 5px; min-height: 1px; }
+paned.vertical > separator, paned.vertical > separator.wide { background-color: transparent; background-image: linear-gradient(to right, {{track}}, {{track}}); background-size: 100% 1px; background-position: center; background-repeat: no-repeat; min-width: 1px; min-height: 5px; }
+headerbar, .titlebar { background-image: none; background-color: {{chrome_bg}}; background-clip: border-box; color: {{fg}}; border: none; border-bottom: 1px solid {{track}}; min-height: {{header_min_h}}px; padding: {{s_xxs}}px {{s_sm}}px; border-radius: {{R}}px {{R}}px 0 0; }
+headerbar.flat, headerbar:backdrop { background-color: {{chrome_bg}}; }
+headerbar .title { font-weight: bold; font-size: {{f_body}}px; }
+headerbar .subtitle { font-size: {{f_caption}}px; color: {{dim}}; }
+headerbar button.titlebutton { min-width: {{win_ctrl_size}}px; min-height: {{win_ctrl_size}}px; padding: 0; margin: 0 {{s_xxs}}px; border-radius: {{r}}px; }
+menubar { background-image: none; background-color: {{chrome_bg}}; color: {{fg}}; border: none; }
+menubar > menuitem { padding: {{s_controlPaddingY}}px {{s_controlPaddingX}}px; border-radius: {{R}}px; }
+menubar > menuitem:hover, menubar > menuitem:selected, menubar > menuitem:focus { background-color: {{hover_fill}}; color: {{fg}}; }
+toolbar, .toolbar, .primary-toolbar { background-image: none; background-color: {{chrome_bg}}; color: {{fg}}; border: none; padding: {{s_xxs}}px {{s_sm}}px; }
+toolbar separator { background-color: {{track}}; margin: {{s_xs}}px {{s_xxs}}px; }
+actionbar > revealer > box { background-color: {{chrome_bg}}; background-clip: border-box; border-top: 1px solid {{track}}; padding: {{s_xxs}}px {{s_sm}}px; }
+searchbar > revealer > box { background-color: {{chrome_bg}}; background-clip: border-box; border-bottom: 1px solid {{track}}; padding: {{s_xxs}}px {{s_sm}}px; }
+frame.flat > border, .frame.flat, scrolledwindow, viewport, viewport.frame, scrolledwindow.frame, placessidebar, placessidebar.frame, placessidebar > viewport.frame, placessidebar > border { border: none; border-radius: {{R}}px; }
+frame > border, .frame { border: 1px solid {{normal_border}}; border-radius: {{R}}px; }
+frame > label { margin: 0 {{s_xs}}px; padding: 0 {{s_xxs}}px; }
+scrolledwindow undershoot.top, scrolledwindow undershoot.bottom, scrolledwindow undershoot.left, scrolledwindow undershoot.right,
+scrolledwindow overshoot.top, scrolledwindow overshoot.bottom, scrolledwindow overshoot.left, scrolledwindow overshoot.right { background: none; }
+statusbar { background-color: {{bg}}; color: {{dim}}; border: none; font-size: {{f_bodySmall}}px; margin: 0; padding: {{s_xxs}}px {{s_sm}}px; }
+statusbar > *, statusbar frame > border { margin: 0; border: none; }
+dialog, messagedialog { background-color: {{bg}}; color: {{fg}}; border: none; }
+messagedialog .titlebar { background-color: {{bg}}; border: none; border-radius: {{R}}px {{R}}px 0 0; min-height: 20px; }
+messagedialog.csd, messagedialog.csd.background { {{b_dialog}} border-radius: {{R}}px; }
+messagedialog.csd decoration { border: none; border-radius: {{R}}px; }
+messagedialog .title, dialog .title-label { font-size: {{f_title}}px; font-weight: bold; }
+messagedialog.csd .dialog-action-area { margin: 0 {{s_md}}px {{s_md}}px {{s_md}}px; }
+dialog .dialog-action-area > button, messagedialog .dialog-action-area > button,
+messagedialog.csd .dialog-action-area button:first-child, messagedialog.csd .dialog-action-area button:last-child { border-radius: 0; font-size: {{f_caption}}px; }
+
+/* Floating surfaces: popups, menus, tooltips, infobars */
+popover, popover.background { background-image: none; background-color: transparent; border: none; border-image: none; box-shadow: none; padding: 0; }
+popover > *, popover.background > * { background-color: {{popup_bg}}; color: {{popup_fg}}; {{b_popup_thin}} border-radius: {{R}}px; padding: {{s_hairline}}px; }
+popover.menu > * { background-color: {{menu_bg}}; color: {{menu_fg}}; }
+popover.menu stack, popover.menu box { padding: 0; margin: 0; }
+popover.menu > stack > box { margin: -10px; }
+popover > arrow, popover.background > arrow, popover.menu > arrow { background: transparent; border: none; border-image: none; min-height: 0; min-width: 0; margin: 0; padding: 0; }
+menu, .menu, .context-menu { background-image: none; background-color: {{menu_bg}}; color: {{menu_fg}}; {{b_popup_thin}} border-radius: {{R}}px; padding: {{s_hairline}}px; }
+menu > arrow, .menu > arrow, .context-menu > arrow { background-image: none; background-color: {{menu_bg}}; color: {{dim}}; border: none; min-height: 16px; min-width: 16px; padding: {{s_xxs}}px; }
+menu > arrow:hover, .menu > arrow:hover, .context-menu > arrow:hover { background-color: {{hover_fill}}; color: {{fg}}; }
+menu > arrow:disabled, .menu > arrow:disabled, .context-menu > arrow:disabled { background-color: transparent; color: transparent; border: none; }
+menu menuitem, .menu menuitem { min-height: {{s_popupRowHeight}}px; padding: 0 {{s_controlPaddingX}}px; border-radius: {{R}}px; background: transparent; color: {{menu_fg}}; }
+popover modelbutton { min-height: {{s_popupRowHeight}}px; padding: 0 {{s_controlPaddingX}}px; border-radius: {{R}}px; background: transparent; color: {{popup_fg}}; }
+menu menuitem:hover, menu menuitem:selected, menu menuitem:focus, .menu menuitem:hover, .menu menuitem:selected, .menu menuitem:focus, popover modelbutton:hover, popover modelbutton:focus { background-color: {{accent_fill}}; color: {{hover_text}}; }
+menu menuitem:active, popover modelbutton:active { background-color: {{pressed}}; }
+menu menuitem:disabled, menu menuitem:disabled label { color: {{faint}}; }
+menu menuitem accelerator, popover modelbutton accelerator { color: {{dim}}; }
+menu separator, .menu separator, popover separator { background-color: {{track}}; margin: {{s_xxs}}px 0; min-height: 1px; }
+menu menuitem check, menu menuitem radio, menu menuitem check:checked, menu menuitem radio:checked,
+popover modelbutton check, popover modelbutton radio, popover modelbutton check:checked, popover modelbutton radio:checked { background-color: transparent; border: none; border-image: none; color: {{accent}}; min-width: {{menu_chk_size}}px; min-height: {{menu_chk_size}}px; margin: 0 {{s_rowGap}}px; }
+menu menuitem check:first-child, menu menuitem radio:first-child, popover modelbutton check:first-child, popover modelbutton radio:first-child { margin: 0 {{s_rowGap}}px 0 0; }
+menu menuitem check:last-child, menu menuitem radio:last-child, popover modelbutton check:last-child, popover modelbutton radio:last-child { margin: 0 0 0 {{s_rowGap}}px; }
+menu menuitem:disabled check, menu menuitem:disabled radio, popover modelbutton:disabled check, popover modelbutton:disabled radio { color: {{faint}}; }
+tooltip, tooltip.background { background-color: {{tip_bg}}; color: {{tip_fg}}; {{b_tip}} border-radius: {{R}}px; padding: {{s_controlPaddingY}}px {{s_controlPaddingX}}px; font-size: {{f_bodySmall}}px; }
+tooltip decoration { border-radius: {{R}}px; }
+tooltip > box { padding: 0; }
+infobar > revealer > box { background-color: {{normal_fill}}; color: {{fg}}; border: none; padding: {{s_md}}px {{s_rowPaddingX}}px; }
+infobar.info > revealer > box { border-left: 2px solid {{accent}}; }
+infobar.warning > revealer > box { border-left: 2px solid {{warning}}; }
+infobar.error > revealer > box { border-left: 2px solid {{urgent}}; }

@@ -1,0 +1,44 @@
+/* Switch, Check, Radio */
+switch { min-width: {{sw_track_w}}px; min-height: {{sw_track_h}}px; padding: 0; border-radius: {{sw_r}}px; background: var(--om-normal-fill); border: {{nb}}px solid var(--om-normal-border); border-image: none; }
+switch:checked { background: var(--om-selected-fill); border-color: {{sel_border_css}}; }
+switch > slider { min-width: {{knob}}px; min-height: {{knob}}px; margin: {{sw_knob_margin}}px; border-radius: {{knob_r}}px; background: var(--om-knob-off); border: none; }
+switch:checked > slider { background: var(--om-selected-text); }
+switch > image { color: transparent; }
+switch:hover, switch:focus-visible { outline: 1px solid var(--om-hover-border); outline-offset: {{sw_ring_offset}}px; }
+switch:disabled { opacity: 0.5; }
+
+check, radio { min-width: {{chk_size}}px; min-height: {{chk_size}}px; margin: 0 {{s_rowGap}}px 0 0; padding: 0; background: var(--om-normal-fill); color: var(--om-accent); -gtk-icon-size: {{chk_icon_size}}px; border: {{nb}}px solid var(--om-normal-border); border-image: none; border-radius: {{r}}px; }
+radio { border-radius: 50%; }
+check:checked, radio:checked, check:indeterminate { background: var(--om-selected-fill); border-color: {{chk_border_css}}; color: var(--om-accent); }
+check:hover, radio:hover, checkbutton:hover check, checkbutton:hover radio, checkbutton:focus-visible check, checkbutton:focus-visible radio { background: var(--om-hover-fill); border-color: var(--om-hover-border); }
+check:disabled, radio:disabled { background: transparent; color: var(--om-faint); border-color: var(--om-track); }
+checkbutton { padding: 0; border-radius: {{r}}px; }
+checkbutton > label { margin-left: 0; }
+
+/* Scale, ProgressBar, Scrollbar */
+scale { padding: {{scale_pad_y}}px {{slider_knob_half}}px; min-height: {{slider_track}}px; }
+scale > trough { min-height: {{slider_track}}px; min-width: {{slider_track}}px; border-radius: {{slider_track_half}}px; background: var(--om-selected-fill); border: none; }
+scale > trough > highlight { background: var(--om-fg); border-radius: {{slider_track_half}}px; border: none; margin: 0; min-height: {{slider_track}}px; }
+scale > trough > fill { background: transparent; }
+scale > trough > slider { min-width: {{slider_knob_inner}}px; min-height: {{slider_knob_inner}}px; margin: -{{slider_knob_margin}}px; border-radius: 50%; background: var(--om-fg); border: {{ring}}px solid var(--om-popup-bg); }
+scale > marks > mark > indicator { background: var(--om-popup-bg); min-width: {{mark_w}}px; min-height: {{mark_h}}px; }
+scale value { color: var(--om-dim); font-size: {{f_bodySmall}}px; }
+
+progressbar > trough, levelbar > trough { min-height: {{s_meterThickness}}px; border-radius: {{meter_r}}px; background: var(--om-track); border: none; padding: 0; }
+progressbar > trough > progress, progressbar > trough > progress.left, progressbar > trough > progress.right, progressbar > trough > progress.top, progressbar > trough > progress.bottom { min-height: {{s_meterThickness}}px; border-radius: {{meter_r}}px; background: var(--om-accent); border: none; margin: 0; }
+levelbar > trough > block { border: none; border-radius: {{meter_r}}px; }
+levelbar > trough > block.filled { background: var(--om-fg); border-radius: {{meter_r}}px; }
+levelbar > trough > block.empty { background: transparent; }
+levelbar > trough > block.low { background: var(--om-warning); }
+levelbar > trough > block.high, levelbar > trough > block.full { background: var(--om-success); }
+progressbar > text { color: var(--om-dim); font-size: {{f_caption}}px; }
+
+scrollbar { background: transparent; border: none; }
+scrollbar > range > trough { background: var(--om-track); border-radius: {{r}}px; min-width: {{s_scrollbarThickness}}px; min-height: {{s_scrollbarThickness}}px; }
+scrollbar > range > trough > slider { background: var(--om-normal-border); border-radius: {{r}}px; min-width: {{s_scrollbarThickness}}px; min-height: {{s_scrollbarThickness}}px; margin: 0; border: none; }
+scrollbar.vertical > range > trough > slider { min-height: {{space_24}}px; }
+scrollbar.horizontal > range > trough > slider { min-width: {{space_24}}px; }
+scrollbar > range > trough > slider:hover, scrollbar > range > trough > slider:active { background: var(--om-dim); }
+scrollbar.overlay-indicator:not(.hovering) > range > trough { background: transparent; }
+scrollbar.overlay-indicator.vertical:not(.hovering) > range > trough > slider { min-width: {{sb_thin}}px; }
+scrollbar.overlay-indicator.horizontal:not(.hovering) > range > trough > slider { min-height: {{sb_thin}}px; }
