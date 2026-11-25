@@ -57,6 +57,14 @@ export const InputsPage = GObject.registerClass(
                     createWidgetRow('Search Entry', searchEntry, {
                         expand: true,
                     }),
+                    createWidgetRow(
+                        'Disabled Entry',
+                        new Gtk.Entry({
+                            text: 'Read-only disabled value',
+                            sensitive: false,
+                        }),
+                        {expand: true}
+                    ),
                 ])
             );
 

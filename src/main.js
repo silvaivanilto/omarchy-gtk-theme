@@ -5,6 +5,7 @@ import Gio from 'gi://Gio';
 import Adw from 'gi://Adw?version=1';
 import System from 'system';
 import GLib from 'gi://GLib';
+import Gdk from 'gi://Gdk?version=4.0';
 import Gtk from 'gi://Gtk?version=4.0';
 import Gsk from 'gi://Gsk?version=4.0';
 import Graphene from 'gi://Graphene?version=1.0';
@@ -24,10 +25,7 @@ function renderWindowToPng(win, paintable, outPath, scale) {
     const snap = Gtk.Snapshot.new();
     snap.scale(scale, scale);
     paintable.snapshot(snap, w, h);
-    const node = snap.to_node();
-    if (!node) {
-        throw new Error('WidgetPaintable produced an empty render node');
-    }
+    let node = snap.to_node();
     const renderer = Gsk.CairoRenderer.new();
     if (!renderer.realize_for_display(win.get_display())) {
         throw new Error('Failed to realize GskCairoRenderer');
@@ -35,6 +33,10 @@ function renderWindowToPng(win, paintable, outPath, scale) {
     try {
         const viewport = new Graphene.Rect();
         viewport.init(0, 0, w * scale, h * scale);
+        if (!node) {
+            const transparent = new Gdk.RGBA({red: 0, green: 0, blue: 0, alpha: 0});
+            node = Gsk.ColorNode.new(transparent, viewport);
+        }
         const texture = renderer.render_texture(node, viewport);
         texture.save_to_png(outPath);
     } finally {

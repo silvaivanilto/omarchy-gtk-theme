@@ -11,7 +11,7 @@ Complementa [omarchy-gtk-theme.md](omarchy-gtk-theme.md) (regras gerais de GTK 3
 ## 1. Papel
 
 - Diagnosticar e corrigir aparência do LibreOffice (barras, menus, sidebar, diálogos, notebooks, campos) sob o tema Omarchy.
-- Escrever regras apenas no gerador GTK 3 (`generate_gtk3_css`); nunca editar `~/.config/gtk-3.0/omarchy.css` à mão
+- Escrever regras apenas nos templates GTK 3 (`css/gtk3/*.css` ou `css/apps/libreoffice-gtk3.css`, com contexto em `omarchy_gtk/css.py`); nunca editar `~/.config/gtk-3.0/omarchy.css` à mão
   (é regenerado pelo hook `theme-set`/`font-set`).
 - Idioma: português, conciso, links `file://` clicáveis.
 
@@ -68,7 +68,7 @@ Complementa [omarchy-gtk-theme.md](omarchy-gtk-theme.md) (regras gerais de GTK 3
 
 1. Abrir com Inspector: `GTK_DEBUG=interactive SAL_USE_VCLPLUGIN=gtk3 soffice --writer`.
 2. Com o seletor (picker), anotar: nome do nó, classes (`.linked`, `.combo`, `.flat`, `.image-button`…), estado e ancestrais.
-3. Testar a regra na aba **CSS** do Inspector, depois portar para `generate_gtk3_css` em `bin/omarchy-gtk-apply`.
+3. Testar a regra na aba **CSS** do Inspector, depois portar para `css/apps/libreoffice-gtk3.css` (ou `css/gtk3/`) e `bin/omarchy-gtk-apply`.
 4. Reproduzir sem o LO quando possível: script GJS GTK 3 com `Gtk.OffscreenWindow`, `Gtk.CssProvider` carregando
    `~/.config/gtk-3.0/omarchy.css`, `get_pixbuf()` e zoom 4–8× (nearest) para medir bordas; forçar estados com
    `set_state_flags(Gtk.StateFlags.PRELIGHT, false)` e `grab_focus()`; percorrer filhos de `GtkComboBox` com `forall`.
@@ -93,11 +93,11 @@ bin/omarchy-gtk-apply --install-hooks     # regra do usuário: sempre ao final
 
 ## 8. Add-on CSS do LibreOffice (implementado)
 
-- `generate_libreoffice_css(state)` em `bin/omarchy-gtk-apply` gera `~/.config/gtk-3.0/omarchy-libreoffice.css`, importado por
+- `generate_libreoffice_css(state)` em `omarchy_gtk/css.py` gera `~/.config/gtk-3.0/omarchy-libreoffice.css`, importado por
   `gtk-3.0/gtk.css` **depois** de `omarchy.css` (só GTK 3; GTK 4 não é afetado). `--uninstall` remove o arquivo.
 - Cobre o que os `.ui` do LibreOffice usam e as regras genéricas não cobrem: `toolbutton > button` fora de `toolbar` (a
-  `sfxlo-NotebookbarToolBox` da notebookbar é um contêiner próprio), `GtkMenuToolButton` (botão + seta), cabeçalho de `treeview`,
-  `buttonbox` de diálogos, altura de combo/entry/spin em toolbar e ícones de `menuitem`.
+  `sfxlo-NotebookbarToolBox` da notebookbar é um contêiner próprio), `GtkMenuToolButton` (botão + seta), altura de combo/entry/spin em toolbar e `box#combobox` (cabeçalhos de `treeview`, `expander`, `dialog buttonbox` e ícones de `menuitem` ficam centralizados em `css/gtk3/` sem sobrescrever outros apps GTK 3).
 - Classes próprias do LO nos `.ui`: `priority-N` (notebookbar) e widgets `sfxlo-*`; não têm estilo GTK dedicado.
 - Teste: `tests/test_apply_parity.py` valida zero erros de parse do add-on em todas as fixtures.
-- **`vcl/ui/combobox.ui`:** os combos do LibreOffice (como fonte e tamanho) não usam o nó `combobox` do GTK, e sim `GtkBox` com `name="combobox"` (`box#combobox.linked`) contendo `entry.combo` + `button.combo` (`GtkToggleButton`) + `image#arrow`, e popup `window#gtk-combobox-popup-window`. Por isso `omarchy-libreoffice.css` espelha as regras de `combobox` para `box#combobox` (incluindo `border-left-width: 0` em todos os estados de `entry + button.combo`).
+- **`vcl/ui/combobox.ui`:** os combos do LibreOffice (como fonte e tamanho) não usam o nó `combobox` do GTK, e sim `GtkBox` com `name="combobox"` (`box#combobox.linked`) contendo `entry.combo` + `button.combo` (`GtkToggleButton`) + `image#arrow`, e popup `window#gtk-combobox-popup-window`. Por isso `omarchy-libreoffice.css` espelha as regras de `combobox` para `box#combobox` (incluindo `border-left-width: 0` em todos os estados de `entry + button.combo`, `track` em `:disabled` e padding horizontal compacto em `toolbar box#combobox`).
+- **Barras e frames de opções:** `toolbar` mantém a hairline inferior (`border-bottom: 1px solid track`, com `menubar` sem borda para evitar linha parcial junto ao botão `✕` do `GtkSalMenu`); seções com `GtkFrame` `shadow-type="none"` usam `frame > border.flat` em `css/gtk3/10-surfaces.css` para não desenhar caixas apertadas em volta dos diálogos de Opções.

@@ -1,16 +1,41 @@
 #!/bin/bash
 # Render a headless PNG snapshot of the showcase app via gtk4-broadwayd.
-# Usage: bin/omarchy-gtk-snap <out.png> [page] [theme-dir]
+# Usage: bin/omarchy-gtk-snap [--rounding N] <out.png> [page] [theme-dir]
 set -euo pipefail
 
+ROUNDING=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --rounding)
+      ROUNDING="${2:?--rounding requires a value}"
+      shift 2
+      ;;
+    --rounding=*)
+      ROUNDING="${1#*=}"
+      shift
+      ;;
+    -h|--help)
+      echo "Usage: $0 [--rounding N] <out.png> [welcome|buttons|inputs|lists|containers|dialogs|misc] [theme-dir]" >&2
+      exit 0
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
 if [[ $# -lt 1 ]]; then
-  echo "Usage: $0 <out.png> [welcome|buttons|inputs|lists|containers|dialogs|misc] [theme-dir]" >&2
+  echo "Usage: $0 [--rounding N] <out.png> [welcome|buttons|inputs|lists|containers|dialogs|misc] [theme-dir]" >&2
   exit 2
 fi
 
 OUT_PNG="$1"
 PAGE="${2:-}"
 THEME_DIR="${3:-}"
+
+# Resolve caller-relative paths before changing working directory to $ROOT_DIR.
+[[ $OUT_PNG != /* ]] && OUT_PNG="$PWD/$OUT_PNG"
+[[ -n $THEME_DIR && $THEME_DIR != /* ]] && THEME_DIR="$PWD/$THEME_DIR"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -23,9 +48,15 @@ fi
 
 PORT=$((18000 + RANDOM % 10000))
 DISPLAY_NUM=":${PORT}"
+TMP_CFG=""
+cleanup() {
+  kill "$BD_PID" 2>/dev/null || true
+  wait "$BD_PID" 2>/dev/null || true
+  [[ -n $TMP_CFG ]] && rm -rf "$TMP_CFG"
+}
 "$BROADWAY_BIN" --port="$PORT" "$DISPLAY_NUM" >/dev/null 2>&1 &
 BD_PID=$!
-trap 'kill "$BD_PID" 2>/dev/null || true' EXIT
+trap cleanup EXIT
 
 sleep 0.15
 
@@ -33,7 +64,13 @@ export GDK_BACKEND=broadway
 export BROADWAY_DISPLAY="$DISPLAY_NUM"
 export OMARCHY_GTK_SNAP="$OUT_PNG"
 [[ -n $PAGE ]] && export OMARCHY_GTK_SNAP_PAGE="$PAGE"
-[[ -n $THEME_DIR ]] && export OMARCHY_GTK_THEME_DIR="$THEME_DIR"
+if [[ -n $THEME_DIR ]]; then
+  export OMARCHY_GTK_THEME_DIR="$THEME_DIR"
+  TMP_CFG="$(mktemp -d)"
+  export XDG_CONFIG_HOME="$TMP_CFG"
+fi
+[[ -n $ROUNDING ]] && export OMARCHY_GTK_ROUNDING="$ROUNDING"
 
 cd "$ROOT_DIR"
-exec gjs -m src/main.js
+# Do not `exec` here: replacing bash skips the EXIT trap and leaks gtk4-broadwayd + $TMP_CFG.
+gjs -m src/main.js

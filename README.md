@@ -54,7 +54,7 @@ bin/omarchy-gtk-apply --enable-watch   # or use a systemd user watcher instead
 bin/omarchy-gtk-apply --uninstall      # remove overrides, hooks and watcher
 ```
 
-Run `bin/omarchy-gtk-apply --help` for every option (`--watch`, `--theme-dir`, `--rounding`, `--print-gtk3`, `--print-gtk4`, ...).
+Run `bin/omarchy-gtk-apply --help` for every option (`--watch`, `--theme-dir`, `--rounding`, `--dump-tokens`, `--sync-baseline`, `--print-gtk3`, `--print-gtk4`, ...).
 
 Each run also syncs, from the active Omarchy theme:
 
@@ -62,7 +62,7 @@ Each run also syncs, from the active Omarchy theme:
 | ------------- | ------------------------------------------------ | -------------------------------------------------------------------------- |
 | Colors, shape | `colors.toml`, `shell.toml`, Hyprland rounding   | `~/.config/gtk-{3,4}.0/omarchy.css`                                        |
 | Font          | fontconfig `monospace` and the token font size   | CSS, `gtk-font-name`, GNOME `font-name`                                    |
-| Icon theme    | `icons.theme` (falls back to Adwaita if missing) | `gtk-icon-theme-name`, GNOME `icon-theme`, recolored symbolic folder icons |
+| Icon theme    | `~/.config/omarchy/icons.theme` or `icons.theme` (defaults to Papirus) | `gtk-icon-theme-name`, GNOME `icon-theme`, `-gtk-icon-style: symbolic` + Papirus symbolic drives/folders |
 | Light / dark  | `mode` in `colors.toml`                          | `gtk-application-prefer-dark-theme`, GNOME `color-scheme`                  |
 
 Use `--no-settings` to skip the `settings.ini` and GNOME settings. `--uninstall` removes the keys it wrote from `settings.ini`. `OMARCHY_GTK_ICON_THEME` pins the icon theme.
@@ -91,15 +91,15 @@ The same `CssProvider` API is available in Rust (`gtk4-rs`), C, Vala and JavaScr
 
 `src/style.css` and `bin/omarchy-gtk-apply` follow the Omarchy design tokens, with Tokyo Night as the standalone baseline:
 
-- **Foreground glass controls**: translucent foreground fills (`4%` normal, `8%` hover/focus, `18%` selected, `22%` pressed). Standard buttons keep a `normal` border; flat, headerbar and toolbar buttons are borderless at rest. `accent` marks only chosen items and indicators, and `urgent` marks destructive actions.
+- **Foreground glass controls (Folio-aligned)**: translucent foreground fills (`4%` normal, `8%` hover/focus, `18%` selected, `22%` pressed). Buttons are borderless at rest (`normal` uses fill only, `flat`/headerbar/toolbar are transparent, `destructive-action` keeps its border, and inputs are bordered at rest). Switches and check/radio boxes stay neutral foreground glass; `accent` marks chosen items (lists, sidebars, menus, active tabs, check/radio glyphs) and primary `suggested-action` buttons (with WCAG luminance-checked foreground text), while `urgent` marks destructive actions.
 - **Single monospace font**: `monospace` everywhere, at the token scale (`12px` body, `10px` caption, `14px` title, `16px` heading, `24px` display).
-- **Flat and square**: no shadows. `border-radius` comes from Hyprland's `decoration:rounding`, except for circular `radio` and `scale` knobs.
+- **Flat and square**: no shadows, 1px hairline dividers (`--om-track`) on headerbars and split-view sidebars. `border-radius` comes from Hyprland's `decoration:rounding`, except for circular `radio` and `scale` knobs.
 
 ### Live theme following
 
-`src/theme.js` resolves the theme from the active Omarchy theme directory (`~/.local/state/omarchy/current/theme/`), Hyprland options and fontconfig, then watches them and applies changes with a 280 ms color fade at `GTK_STYLE_PROVIDER_PRIORITY_SETTINGS`. If nothing resolves, it loads `src/style.css`.
+`src/theme.js` resolves the theme from the active Omarchy theme directory (`~/.local/state/omarchy/current/theme/`), Hyprland options and fontconfig, then watches them and applies changes with a 280 ms color fade above user CSS (`GTK_STYLE_PROVIDER_PRIORITY_USER + 1`) so live previews, fixtures and `--rounding` always render accurately even when the desktop theme is installed. If nothing resolves, it loads `src/style.css`.
 
-Supported overrides: `OMARCHY_GTK_THEME_DIR`, `OMARCHY_GTK_ROUNDING`, `OMARCHY_GTK_FONT_FAMILY`, `OMARCHY_GTK_ICON_THEME`, `OMARCHY_GTK_REDUCE_MOTION`, `OMARCHY_GTK_DEBUG_CSS`, and `OMARCHY_GTK_DUMP_CSS`.
+Supported overrides: `OMARCHY_GTK_THEME_DIR`, `OMARCHY_GTK_ROUNDING`, `OMARCHY_GTK_FONT_FAMILY`, `OMARCHY_GTK_ICON_THEME`, `OMARCHY_GTK_REDUCE_MOTION`, `OMARCHY_GTK_DEBUG_CSS`, and `OMARCHY_GTK_DUMP_CSS` (with `OMARCHY_UI_*` accepted as fallback for theme, rounding, font, icon theme and reduced motion). The showcase also follows `~/.config/omarchy/language`.
 
 ### Tokyo Night baseline
 
@@ -133,10 +133,11 @@ Supported overrides: `OMARCHY_GTK_THEME_DIR`, `OMARCHY_GTK_ROUNDING`, `OMARCHY_G
 npm test                # parity tests (Python) and theme tests (GJS)
 npm run format          # format with Prettier
 npm run format:check    # verify formatting
-bin/omarchy-gtk-snap out.png lists   # headless PNG snapshot via gtk4-broadwayd
+bin/omarchy-gtk-apply --sync-baseline                  # regenerate src/style.css
+bin/omarchy-gtk-snap [--rounding 8] out.png lists      # headless PNG snapshot via gtk4-broadwayd
 ```
 
-Modular CSS templates live under `css/` (`gtk4/`, `gtk3/`, `apps/`), shared by `bin/omarchy-gtk-apply` and `src/theme.js`. Test fixtures (themes and reference token snapshots) live in `tests/fixtures/`.
+Modular CSS templates live under `css/` (`gtk4/`, `gtk3/`, `apps/`), shared by the `omarchy_gtk/` Python package (`tokens.py`, `css.py`, `icons.py`, `desktop.py`, `watch.py`, `cli.py`, invoked by `bin/omarchy-gtk-apply`) and `src/theme.js`. Test fixtures (themes and reference token snapshots) live in `tests/fixtures/`.
 
 The showcase uses ES modules; each page lives in `src/pages/` and shared helpers in `src/components/`.
 

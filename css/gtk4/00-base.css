@@ -1,9 +1,10 @@
 /* Layer 0: Base reset — single monospace font, flat, padding-box fill (no border double-tint) */
-* { font-family: "{{fam}}", monospace; background-clip: padding-box; -gtk-icon-shadow: none; text-shadow: none; box-shadow: none; outline: none; }
+* { font-family: {{font_stack}}; background-clip: padding-box; -gtk-icon-shadow: none; -gtk-icon-style: symbolic; text-shadow: none; box-shadow: none; outline: none; }
 *:focus-visible { outline: none; }
 window, popover, tooltip, dialog { font-size: {{f_body}}px; font-weight: normal; }
 window, window.background, dialog.background, .background { background-color: var(--om-bg); color: var(--om-fg); }
 window.csd, window.csd:backdrop, window.csd.tiled, window.solid-csd, window.solid-csd:backdrop, window.dialog, window.messagedialog, window.messagedialog.csd:not(.solid-csd), window.dialog-window.alert.csd:not(.solid-csd), dialog.floating sheet, bottom-sheet > sheet, bottom-sheet > sheet > outline { border-radius: {{R}}px; box-shadow: none; outline: none; }
+:not(window):drop(active) { border-color: var(--om-accent); box-shadow: 0 0 0 1px var(--om-accent) inset; caret-color: var(--om-accent); }
 
 /* Typography scale */
 .title-1, .large-title { font-size: {{f_display}}px; font-weight: bold; }

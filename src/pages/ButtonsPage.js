@@ -61,6 +61,21 @@ export const ButtonsPage = GObject.registerClass(
                             css_classes: ['pill'],
                         })
                     ),
+                    createWidgetRow(
+                        'Disabled Button',
+                        new Gtk.Button({
+                            label: 'Disabled',
+                            sensitive: false,
+                        })
+                    ),
+                    createWidgetRow(
+                        'Disabled Flat Button',
+                        new Gtk.Button({
+                            label: 'Disabled Flat',
+                            css_classes: ['flat'],
+                            sensitive: false,
+                        })
+                    ),
                 ])
             );
 
@@ -110,15 +125,46 @@ export const ButtonsPage = GObject.registerClass(
                         })
                     ),
                     createWidgetRow(
-                        'Check Button',
-                        new Gtk.CheckButton({
-                            label: 'Check Me',
+                        'Checked Toggle Button',
+                        new Gtk.ToggleButton({
+                            label: 'Active',
+                            active: true,
                         })
                     ),
                     createWidgetRow(
-                        'Switch',
+                        'Check Button',
+                        new Gtk.CheckButton({
+                            label: 'Check Me',
+                            active: true,
+                        })
+                    ),
+                    createWidgetRow(
+                        'Disabled Check Button',
+                        new Gtk.CheckButton({
+                            label: 'Disabled',
+                            active: true,
+                            sensitive: false,
+                        })
+                    ),
+                    createWidgetRow(
+                        'Switch (Off)',
                         new Gtk.Switch({
                             valign: Gtk.Align.CENTER,
+                        })
+                    ),
+                    createWidgetRow(
+                        'Switch (On)',
+                        new Gtk.Switch({
+                            valign: Gtk.Align.CENTER,
+                            active: true,
+                        })
+                    ),
+                    createWidgetRow(
+                        'Disabled Switch',
+                        new Gtk.Switch({
+                            valign: Gtk.Align.CENTER,
+                            active: true,
+                            sensitive: false,
                         })
                     ),
                 ])

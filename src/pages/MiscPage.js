@@ -10,6 +10,7 @@ import {
     createPreferencesSection,
     createWidgetRow,
 } from '../components/PageHelpers.js';
+import {themeController} from '../theme.js';
 
 /**
  * MiscPage - Showcases miscellaneous widgets
@@ -34,10 +35,13 @@ export const MiscPage = GObject.registerClass(
 
             const indeterminateProgress = new Gtk.ProgressBar({
                 hexpand: true,
+                pulse_step: 0.15,
             });
+            indeterminateProgress.pulse();
             this._pulseSourceId = 0;
             const startPulse = () => {
-                if (this._pulseSourceId) return;
+                if (this._pulseSourceId || themeController.state.reduceMotion)
+                    return;
                 this._pulseSourceId = GLib.timeout_add(
                     GLib.PRIORITY_DEFAULT,
                     100,
@@ -52,9 +56,35 @@ export const MiscPage = GObject.registerClass(
                 GLib.source_remove(this._pulseSourceId);
                 this._pulseSourceId = 0;
             };
+            const unsubMotion = themeController.subscribe(st => {
+                if (st.reduceMotion) stopPulse();
+                else if (this.get_mapped()) startPulse();
+            });
             this.connect('map', startPulse);
             this.connect('unmap', stopPulse);
-            this.connect('destroy', stopPulse);
+            this.connect('destroy', () => {
+                stopPulse();
+                unsubMotion();
+            });
+
+            const verticalProgress = new Gtk.ProgressBar({
+                orientation: Gtk.Orientation.VERTICAL,
+                inverted: true,
+                fraction: 0.65,
+                height_request: 96,
+            });
+
+            const verticalScale = new Gtk.Scale({
+                orientation: Gtk.Orientation.VERTICAL,
+                inverted: true,
+                adjustment: new Gtk.Adjustment({
+                    lower: 0,
+                    upper: 100,
+                    step_increment: 5,
+                    value: 60,
+                }),
+                height_request: 96,
+            });
 
             mainBox.append(
                 createPreferencesSection('Progress Bars', [
@@ -63,6 +93,8 @@ export const MiscPage = GObject.registerClass(
                         'Indeterminate Progress',
                         indeterminateProgress
                     ),
+                    createWidgetRow('Vertical Progress', verticalProgress),
+                    createWidgetRow('Vertical Scale', verticalScale),
                 ])
             );
 

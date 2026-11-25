@@ -1,12 +1,14 @@
 /* Layer 0: Base reset */
-* { font-family: "{{fam}}", monospace; background-clip: padding-box; -gtk-icon-shadow: none; text-shadow: none; box-shadow: none; outline-style: none; }
+* { font-family: {{font_stack}}; background-clip: padding-box; -gtk-icon-shadow: none; -gtk-icon-style: symbolic; text-shadow: none; box-shadow: none; outline-style: none; -gtk-outline-radius: {{R}}px; }
 
 window, .background, dialog, popover, tooltip { background-color: {{bg}}; color: {{fg}}; font-size: {{f_body}}px; font-weight: normal; }
-decoration, decoration:backdrop, window.csd, window.csd:backdrop, window.solid-csd, window.solid-csd:backdrop, .popup.csd decoration, tooltip.csd decoration { border-radius: {{R}}px; box-shadow: none; outline: none; }
+decoration, decoration:backdrop { border-radius: {{R}}px; box-shadow: none; outline: none; }
+.popup.csd decoration, tooltip.csd decoration { border-radius: {{R}}px; box-shadow: none; outline: none; margin: 0; }
+window.csd, window.csd:backdrop, window.solid-csd, window.solid-csd:backdrop { border-radius: 0 0 {{R}}px {{R}}px; box-shadow: none; outline: none; }
 :not(window):not(decoration):drop(active) { border-color: {{accent}}; box-shadow: 0 0 0 1px {{accent}} inset; caret-color: {{accent}}; }
-.view, .view text, .view:backdrop, .view text:backdrop { background-color: {{bg}}; color: {{fg}}; border: none; }
-.view:disabled, .view text:disabled { background-color: {{bg}}; color: {{faint}}; }
-.view:selected, .view text:selected, .view:focus:selected { background-color: {{selected_fill}}; color: {{selected_text}}; }
+.view, .view text, .view:backdrop, .view text:backdrop { background-color: {{chrome_bg}}; color: {{fg}}; border: none; }
+.view:disabled, .view text:disabled { background-color: {{chrome_bg}}; color: {{faint}}; }
+.view:selected, .view text:selected, .view:focus:selected { background-color: {{accent_fill}}; color: {{accent}}; }
 
 /* Typography scale */
 .title-1, .large-title { font-size: {{f_display}}px; font-weight: bold; }

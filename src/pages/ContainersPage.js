@@ -51,23 +51,11 @@ export const ContainersPage = GObject.registerClass(
             );
             frame.set_child(frameLabel);
 
-            const frameBox = bindThemeSpacing(
-                new Gtk.Box({
-                    orientation: Gtk.Orientation.VERTICAL,
-                }),
-                (sp, w) => {
-                    w.spacing = sp.rowPaddingX;
-                }
-            );
-            frameBox.append(
-                new Gtk.Label({
-                    label: 'Frame',
-                    halign: Gtk.Align.START,
-                    css_classes: ['heading'],
-                })
-            );
-            frameBox.append(frame);
-            mainBox.append(frameBox);
+            const frameGroup = new Adw.PreferencesGroup({
+                title: 'Frame',
+            });
+            frameGroup.add(frame);
+            mainBox.append(frameGroup);
 
             // Paned
             const startPaneLabel = bindThemeSpacing(

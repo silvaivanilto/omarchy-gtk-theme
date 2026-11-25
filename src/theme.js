@@ -6,6 +6,16 @@ import Gtk from 'gi://Gtk?version=4.0';
 import Pango from 'gi://Pango';
 import PangoCairo from 'gi://PangoCairo';
 
+import {DEFAULT_STRINGS, languageCode, resolveStrings} from './i18n.js';
+
+function envOpt(suffix) {
+    for (const prefix of ['OMARCHY_GTK_', 'OMARCHY_UI_']) {
+        const val = GLib.getenv(`${prefix}${suffix}`);
+        if (val !== null && val.trim() !== '') return val.trim();
+    }
+    return null;
+}
+
 // Fallback palette defaults from the Omarchy token spec when no colors.toml keys are present.
 const DEFAULTS = {
     foreground: {r: 0xca, g: 0xcc, b: 0xcc, a: 1},
@@ -48,6 +58,33 @@ function mixColor(a, b, t) {
     };
 }
 
+function relativeLuminance(c) {
+    const lin = ch => {
+        const v = clamp(ch / 255, 0, 1);
+        return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+}
+
+function contrastRatio(a, b) {
+    const la = relativeLuminance(a);
+    const lb = relativeLuminance(b);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+export function contrastFg(fill, bg, fg) {
+    const bgOp = {r: bg.r, g: bg.g, b: bg.b, a: 1};
+    const fgOp = {r: fg.r, g: fg.g, b: fg.b, a: 1};
+    const crBg = contrastRatio(fill, bgOp);
+    const crFg = contrastRatio(fill, fgOp);
+    if (Math.max(crBg, crFg) >= 4.5) {
+        return crBg >= crFg ? bgOp : fgOp;
+    }
+    return relativeLuminance(fill) > 0.179
+        ? {r: 0, g: 0, b: 0, a: 1}
+        : {r: 255, g: 255, b: 255, a: 1};
+}
+
 function lerpRgbaHex(hexA, hexB, f) {
     if (f >= 1) return hexB;
     const a = parseColor(hexA) || {r: 0, g: 0, b: 0, a: 0};
@@ -80,8 +117,7 @@ function cubicBezier(p, x) {
 }
 
 /**
- * Qt-compatible QColor::darker(round(factor * 100)) for dark theme roles,
- *
+ * Qt-compatible QColor::darker(round(factor * 100)) for dark theme roles.
  */
 function darkerColor(c, factor) {
     const f = Math.round(factor * 100);
@@ -196,14 +232,14 @@ export function parseColor(raw) {
         };
     }
     const rgba = s.match(
-        /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([0-9.]+))?\s*\)$/i
+        /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*((?:\d+(?:\.\d+)?|\.\d+))\s*\)$/i
     );
     if (rgba) {
         return {
             r: clamp(Number(rgba[1]), 0, 255),
             g: clamp(Number(rgba[2]), 0, 255),
             b: clamp(Number(rgba[3]), 0, 255),
-            a: rgba[4] !== undefined ? clamp(Number(rgba[4]), 0, 1) : 1,
+            a: clamp(Number(rgba[4]), 0, 1),
         };
     }
     return null;
@@ -278,7 +314,7 @@ function runStdout(argv) {
 
 function hyprSocketPath(sockName = '.socket.sock') {
     const xdgRuntime =
-        GLib.getenv('XDG_RUNTIME_DIR') || `/run/user/${GLib.get_user_name()}`;
+        GLib.getenv('XDG_RUNTIME_DIR') || GLib.get_user_runtime_dir();
     const base = GLib.build_filenamev([xdgRuntime, 'hypr']);
     const sig = GLib.getenv('HYPRLAND_INSTANCE_SIGNATURE');
     if (sig) {
@@ -378,25 +414,105 @@ function parseWidthList(raw, fb) {
 }
 
 const _lineHeightRatioCache = new Map();
+const _fontFileCache = new Map();
+
+function ttfLineHeightRatio(filePath) {
+    try {
+        if (!filePath || !GLib.file_test(filePath, GLib.FileTest.IS_REGULAR))
+            return null;
+        const [ok, bytes] = GLib.file_get_contents(filePath);
+        if (!ok || !bytes || bytes.length < 12) return null;
+        const view = new DataView(
+            bytes.buffer,
+            bytes.byteOffset,
+            bytes.byteLength
+        );
+        const numTables = view.getUint16(4, false);
+        let headOff = -1;
+        let headLen = 0;
+        let hheaOff = -1;
+        let hheaLen = 0;
+        for (let i = 0; i < numTables; i++) {
+            const rec = 12 + i * 16;
+            if (rec + 16 > bytes.length) break;
+            const tag = String.fromCharCode(
+                bytes[rec],
+                bytes[rec + 1],
+                bytes[rec + 2],
+                bytes[rec + 3]
+            );
+            const off = view.getUint32(rec + 8, false);
+            const len = view.getUint32(rec + 12, false);
+            if (off + len > bytes.length) continue;
+            if (tag === 'head') {
+                headOff = off;
+                headLen = len;
+            } else if (tag === 'hhea') {
+                hheaOff = off;
+                hheaLen = len;
+            }
+        }
+        if (headOff < 0 || hheaOff < 0 || headLen < 20 || hheaLen < 10)
+            return null;
+        const upem = view.getUint16(headOff + 18, false);
+        if (upem <= 0) return null;
+        const ascent = view.getInt16(hheaOff + 4, false);
+        const descent = view.getInt16(hheaOff + 6, false);
+        const gap = view.getInt16(hheaOff + 8, false);
+        const ratio = (ascent - descent + Math.max(0, gap)) / upem;
+        return Number.isFinite(ratio) && ratio >= 0.8 && ratio < 3.0
+            ? ratio
+            : null;
+    } catch {
+        return null;
+    }
+}
+
+function resolveFontInfo(query = 'monospace') {
+    const out = runStdout(['fc-match', '-f', '%{family[0]}\n%{file}', query]);
+    if (out) {
+        const lines = out.split(/\r?\n/);
+        const fam = (lines[0] || '').trim() || query;
+        const file = (lines[1] || '').trim() || null;
+        return {
+            family: fam,
+            file:
+                file && GLib.file_test(file, GLib.FileTest.IS_REGULAR)
+                    ? file
+                    : null,
+        };
+    }
+    return {family: query, file: null};
+}
 
 function measureLineHeightRatio(family) {
     const key = family || 'monospace';
+    if (key === 'monospace') return 1.3;
     if (_lineHeightRatioCache.has(key)) return _lineHeightRatioCache.get(key);
-    let ratio = 1.3;
-    try {
-        const fm = PangoCairo.FontMap.get_default();
-        const ctx = fm.create_context();
-        const desc = new Pango.FontDescription();
-        desc.set_family(key);
-        desc.set_absolute_size(1000 * Pango.SCALE);
-        const metrics = ctx.get_metrics(desc, null);
-        const measured =
-            (metrics.get_ascent() + metrics.get_descent()) / Pango.SCALE / 1000;
-        if (Number.isFinite(measured) && measured >= 0.8 && measured < 3.0) {
-            ratio = measured;
-        }
-    } catch {
+    let fpath = _fontFileCache.get(key);
+    if (!_fontFileCache.has(key)) {
+        fpath = resolveFontInfo(key).file;
+        _fontFileCache.set(key, fpath);
+    }
+    let ratio = ttfLineHeightRatio(fpath);
+    if (ratio === null) {
         ratio = 1.3;
+        try {
+            const fm = PangoCairo.FontMap.get_default();
+            const ctx = fm.create_context();
+            const desc = new Pango.FontDescription();
+            desc.set_family(key);
+            desc.set_absolute_size(1000 * Pango.SCALE);
+            const metrics = ctx.get_metrics(desc, null);
+            const measured =
+                (metrics.get_ascent() + metrics.get_descent()) /
+                Pango.SCALE /
+                1000;
+            if (Number.isFinite(measured) && measured >= 0.8 && measured < 3.0)
+                ratio = measured;
+        } catch {
+            ratio = 1.3;
+        }
     }
     _lineHeightRatioCache.set(key, ratio);
     return ratio;
@@ -408,21 +524,24 @@ export function lineHeightPx(px, family) {
 }
 
 function resolveMonospaceFamily() {
-    const envFamily = GLib.getenv('OMARCHY_GTK_FONT_FAMILY');
-    if (envFamily && envFamily.trim()) return envFamily.trim();
-    return (
-        runStdout(['fc-match', '-f', '%{family[0]}', 'monospace']) ||
-        'monospace'
-    );
+    const envFamily = envOpt('FONT_FAMILY');
+    if (envFamily) return envFamily;
+    const info = resolveFontInfo('monospace');
+    _fontFileCache.set(info.family, info.file);
+    return info.family;
 }
 
 export function resolveFallbackState() {
-    const pinnedDir = GLib.getenv('OMARCHY_GTK_THEME_DIR');
+    const pinnedDir = envOpt('THEME_DIR');
     const home = GLib.get_home_dir();
+    const stateHome =
+        GLib.getenv('XDG_STATE_HOME') ||
+        GLib.build_filenamev([home, '.local', 'state']);
+    const configHome =
+        GLib.getenv('XDG_CONFIG_HOME') ||
+        GLib.build_filenamev([home, '.config']);
     const stateCurrent = GLib.build_filenamev([
-        home,
-        '.local',
-        'state',
+        stateHome,
         'omarchy',
         'current',
     ]);
@@ -439,12 +558,7 @@ export function resolveFallbackState() {
         ? {}
         : parseTomlFlat(
               readTextFile(
-                  GLib.build_filenamev([
-                      home,
-                      '.config',
-                      'omarchy',
-                      'shell.toml',
-                  ])
+                  GLib.build_filenamev([configHome, 'omarchy', 'shell.toml'])
               )
           );
     const shell = {...themeShell, ...userShell};
@@ -476,7 +590,7 @@ export function resolveFallbackState() {
         parseColor(colors.muted || colors.color8) ||
         (isDark ? darkerColor(fg, 2.0) : mixColor(fg, bg, 0.5));
 
-    const envRounding = GLib.getenv('OMARCHY_GTK_ROUNDING');
+    const envRounding = envOpt('ROUNDING');
     const radius = Math.max(
         0,
         Math.round(
@@ -488,10 +602,10 @@ export function resolveFallbackState() {
         )
     );
 
-    const envReduce = GLib.getenv('OMARCHY_GTK_REDUCE_MOTION');
+    const envReduce = envOpt('REDUCE_MOTION');
     const reduceMotion =
         envReduce !== null
-            ? envReduce.trim() === '1'
+            ? envReduce === '1'
             : pinnedDir
               ? false
               : readHyprOption('animations:enabled', 1) === 0;
@@ -580,9 +694,20 @@ export function resolveFallbackState() {
         return Number.isFinite(n) ? clamp(n, 0, 1) : fb;
     };
 
+    const firstColorToken = raw => {
+        const s = (raw || '').trim();
+        if (!s || parseColor(s)) return s;
+        for (const word of s.split(/\s+/)) {
+            if (!/^-?\d+(?:\.\d+)?deg$/i.test(word)) return word;
+        }
+        return s;
+    };
+
     const composed = (section, key, alphaKey, fbCol, fbAlpha) => {
         const a = alphaOf(section, alphaKey, fbAlpha);
-        const raw = resolveRef(shellGet(section, key));
+        const raw = firstColorToken(
+            resolveRef(firstColorToken(shellGet(section, key)))
+        );
         const role = raw.toLowerCase();
         if (role in rolesMap) return timesAlpha(rolesMap[role], a);
         const parsed = parseColor(raw);
@@ -591,7 +716,9 @@ export function resolveFallbackState() {
     };
 
     const flatColor = (section, key, fbCol) => {
-        const raw = resolveRef(shellGet(section, key));
+        const raw = firstColorToken(
+            resolveRef(firstColorToken(shellGet(section, key)))
+        );
         const role = raw.toLowerCase();
         if (role in rolesMap) return rolesMap[role];
         return parseColor(raw) || fbCol;
@@ -744,9 +871,18 @@ export function resolveFallbackState() {
 
     const surfDefaultW = Math.max(2, ...normalBorderSpec.widths);
     const menuScrim = composed('menu', 'scrim', 'scrim-alpha', bg, 0.5);
+    const lang = pinnedDir
+        ? 'en'
+        : languageCode(
+              readTextFile(
+                  GLib.build_filenamev([configHome, 'omarchy', 'language'])
+              )
+          );
 
     return {
         theme: themeName,
+        language: lang,
+        strings: resolveStrings(lang),
         tokens: {
             mode,
             radius,
@@ -966,58 +1102,63 @@ export function buildColorsCss(state) {
     const roles = tk.roles;
     const ctrl = tk.controls;
     const surf = tk.surfaces;
+    const isDark = tk.mode !== 'light';
 
     const fg = parseColor(pal.foreground);
     const bg = parseColor(pal.background);
+    const accent = parseColor(pal.accent);
     const urgent = parseColor(pal.urgent);
+    const success = parseColor(pal.success);
+    const warning = parseColor(pal.warning);
     const bgZero = rgbaCss(bg, 0);
-    const allowGrad = Math.max(0, Math.round(tk.radius || 0)) === 0;
     const chromeBg = bg.a < 0.999 ? 'transparent' : 'var(--om-bg)';
+    const R = Math.max(0, Math.round(tk.radius || 0));
+    const allowGrad = R === 0;
+    const knobOff = isDark ? darkerColor(fg, 1.25) : mixColor(fg, bg, 0.3);
+    const chevron = isDark ? darkerColor(fg, 1.2) : mixColor(fg, bg, 0.25);
 
     const lines = [
         `  --om-fg: ${rgbaCss(fg)};`,
         `  --om-bg: ${rgbaCss(bg)};`,
-        `  --om-accent: ${rgbaCss(parseColor(pal.accent))};`,
-        `  --om-accent-hover: ${rgbaCss(mixColor(parseColor(pal.accent), fg, 0.15))};`,
+        `  --om-accent: ${rgbaCss(accent)};`,
+        `  --om-accent-hover: ${rgbaCss(mixColor(accent, fg, 0.15))};`,
+        `  --om-accent-fg: ${rgbaCss(contrastFg(accent, bg, fg))};`,
         `  --om-urgent: ${rgbaCss(urgent)};`,
-        `  --om-success: ${rgbaCss(parseColor(pal.success))};`,
-        `  --om-warning: ${rgbaCss(parseColor(pal.warning))};`,
+        `  --om-urgent-fg: ${rgbaCss(contrastFg(urgent, bg, fg))};`,
+        `  --om-success: ${rgbaCss(success)};`,
+        `  --om-success-fg: ${rgbaCss(contrastFg(success, bg, fg))};`,
+        `  --om-warning: ${rgbaCss(warning)};`,
+        `  --om-warning-fg: ${rgbaCss(contrastFg(warning, bg, fg))};`,
         `  --om-dim: ${rgbaCss(parseColor(roles.textDim))};`,
         `  --om-faint: ${rgbaCss(parseColor(roles.textFaint))};`,
         `  --om-track: ${rgbaCss(parseColor(roles.track))};`,
         `  --om-scrim: ${rgbaCss(parseColor(roles.scrim))};`,
         `  --om-normal-fill: ${rgbaCss(parseColor(ctrl.normal.fill))};`,
-        ...borderVars('om-normal-border', ctrl.normal.border),
+        ...borderVars('om-normal-border', ctrl.normal.border, allowGrad),
         `  --om-hover-fill: ${rgbaCss(parseColor(ctrl.hover.fill))};`,
-        ...borderVars('om-hover-border', ctrl.hover.border),
+        ...borderVars('om-hover-border', ctrl.hover.border, allowGrad),
         `  --om-hover-text: ${rgbaCss(parseColor(ctrl.hover.text))};`,
         `  --om-focus-fill: ${rgbaCss(parseColor(ctrl.focus.fill))};`,
-        ...borderVars('om-focus-border', ctrl.focus.border),
+        ...borderVars('om-focus-border', ctrl.focus.border, allowGrad),
         `  --om-selected-fill: ${rgbaCss(parseColor(ctrl.selected.fill))};`,
         ...(borderIsNone(ctrl.selected.border)
             ? []
-            : borderVars('om-selected-border', ctrl.selected.border)),
+            : borderVars('om-selected-border', ctrl.selected.border, allowGrad)),
         `  --om-selected-text: ${rgbaCss(parseColor(ctrl.selected.text))};`,
         `  --om-pressed: ${rgbaCss(parseColor(ctrl.pressed.fill))};`,
         `  --om-selection: ${rgbaCss(parseColor(ctrl.selection.fill))};`,
         `  --om-popup-bg: ${rgbaCss(parseColor(surf.popups.background))};`,
         `  --om-popup-fg: ${rgbaCss(parseColor(surf.popups.text))};`,
-        ...borderVars('om-popup-border', surf.popups.border, allowGrad),
         `  --om-menu-bg: ${rgbaCss(parseColor(surf.menu.background))};`,
         `  --om-menu-fg: ${rgbaCss(parseColor(surf.menu.text))};`,
-        ...borderVars('om-menu-border', surf.menu.border, allowGrad),
         `  --om-tooltip-bg: ${rgbaCss(parseColor(surf.tooltip.background))};`,
         `  --om-tooltip-fg: ${rgbaCss(parseColor(surf.tooltip.text))};`,
-        ...borderVars('om-tooltip-border', surf.tooltip.border, allowGrad),
-        `  --om-menu-selected-fg: ${rgbaCss(parseColor(surf.menu.selectedText))};`,
-        `  --om-knob-off: ${rgbaCss(darkerColor(fg, 1.25))};`,
-        `  --om-fg-darker-14: ${rgbaCss(darkerColor(fg, 1.4))};`,
-        `  --om-fg-darker-12: ${rgbaCss(darkerColor(fg, 1.2))};`,
+        `  --om-knob-off: ${rgbaCss(knobOff)};`,
+        `  --om-chevron: ${rgbaCss(chevron)};`,
         `  --om-urgent-fill: ${rgbaCss(withAlpha(urgent, 0.22))};`,
         `  --om-urgent-border: ${rgbaCss(withAlpha(urgent, 0.56))};`,
-        `  --om-accent-fill: ${rgbaCss(withAlpha(parseColor(pal.accent), 0.18))};`,
-        `  --om-fg-rule: ${rgbaCss(withAlpha(fg, 0.1))};`,
-        `  --om-fg-38: ${rgbaCss(withAlpha(fg, 0.38))};`,
+        `  --om-accent-fill: ${rgbaCss(withAlpha(accent, 0.18))};`,
+        '  --disabled-opacity: 100%;',
         '  --window-bg-color: var(--om-bg);',
         '  --window-fg-color: var(--om-fg);',
         `  --view-bg-color: ${chromeBg};`,
@@ -1055,22 +1196,22 @@ export function buildColorsCss(state) {
         '  --border-color: var(--om-normal-border);',
         '  --accent-color: var(--om-accent);',
         '  --accent-bg-color: var(--om-accent);',
-        '  --accent-fg-color: var(--om-bg);',
+        '  --accent-fg-color: var(--om-accent-fg);',
         '  --destructive-color: var(--om-urgent);',
         '  --destructive-bg-color: var(--om-urgent);',
-        '  --destructive-fg-color: var(--om-bg);',
+        '  --destructive-fg-color: var(--om-urgent-fg);',
         '  --success-color: var(--om-success);',
         '  --success-bg-color: var(--om-success);',
-        '  --success-fg-color: var(--om-bg);',
+        '  --success-fg-color: var(--om-success-fg);',
         '  --warning-color: var(--om-warning);',
         '  --warning-bg-color: var(--om-warning);',
-        '  --warning-fg-color: var(--om-bg);',
+        '  --warning-fg-color: var(--om-warning-fg);',
         '  --error-color: var(--om-urgent);',
         '  --error-bg-color: var(--om-urgent);',
-        '  --error-fg-color: var(--om-bg);',
+        '  --error-fg-color: var(--om-urgent-fg);',
         '  --active-toggle-bg-color: var(--om-selected-fill);',
         '  --active-toggle-fg-color: var(--om-selected-text);',
-        '  --slider-border-color: var(--om-popup-bg);',
+        '  --slider-border-color: var(--om-bg);',
     ];
     return `:root {\n${lines.join('\n')}\n}\n`;
 }
@@ -1107,7 +1248,12 @@ function renderCssDir(dirPath, ctx) {
             .join('\n');
         _cssDirCache.set(dirPath, template);
     }
-    return template.replace(/\{\{(\w+)\}\}/g, (_, k) => String(ctx[k]));
+    return template.replace(/\{\{(\w+)\}\}/g, (_, k) => {
+        if (!(k in ctx)) {
+            throw new Error(`Missing CSS template placeholder: {{${k}}}`);
+        }
+        return String(ctx[k]);
+    });
 }
 
 export function buildStructureCss(state) {
@@ -1125,13 +1271,30 @@ export function buildStructureCss(state) {
         ctrl.focus.border,
         ctrl.selected.border,
     ]);
-    const bNormal = borderDecl(ctrl.normal.border, 'om-normal-border', reserve);
-    const bHover = borderDecl(ctrl.hover.border, 'om-hover-border', reserve);
-    const bFocus = borderDecl(ctrl.focus.border, 'om-focus-border', reserve);
+    const allowGrad = R === 0;
+    const bNormal = borderDecl(
+        ctrl.normal.border,
+        'om-normal-border',
+        reserve,
+        allowGrad
+    );
+    const bHover = borderDecl(
+        ctrl.hover.border,
+        'om-hover-border',
+        reserve,
+        allowGrad
+    );
+    const bFocus = borderDecl(
+        ctrl.focus.border,
+        'om-focus-border',
+        reserve,
+        allowGrad
+    );
     const bNone = borderDecl(
         {color: '#00000000', widths: [0, 0, 0, 0], gradient: null},
         'om-normal-border',
-        reserve
+        reserve,
+        false
     );
     const selBorderNone = borderIsNone(ctrl.selected.border);
 
@@ -1151,8 +1314,12 @@ export function buildStructureCss(state) {
         Math.max(1, Math.round(borderMax(ctrl.normal.border)))
     );
     const bTip = borderDecl(tipBorder, 'om-normal-border', null, false);
-    const bPlain = borderDecl(ctrl.normal.border, 'om-normal-border', null);
-    const bDialog = bPlain;
+    const bDialog = borderDecl(
+        ctrl.normal.border,
+        'om-normal-border',
+        null,
+        allowGrad
+    );
 
     const space = px =>
         px <= 0 ? 0 : Math.max(1, Math.round(px * Number(s.scale || 1)));
@@ -1164,7 +1331,13 @@ export function buildStructureCss(state) {
     const knobR = R > 0 ? Math.floor(knob / 2) : 0;
     const sliderTrack = Math.max(4, Math.round(s.controlHeight * 0.11));
     const sliderKnob = Math.max(14, Math.round(s.controlHeight * 0.38));
+    const scalePadY = Math.floor(
+        (Math.max(space(22), sliderKnob + s.md) - sliderTrack) / 2
+    );
     const ring = Math.max(1, space(2));
+    const markW = ring;
+    const markH = sliderTrack + space(4);
+    const space24 = Math.max(s.scrollbarThickness, space(24));
     const box = space(16);
     const entryH = lineHeightPx(f.body, f.resolvedFamily) + 2 * s.inputPaddingY;
     const btnMinH = Math.max(
@@ -1175,19 +1348,22 @@ export function buildStructureCss(state) {
         0,
         s.controlHeight - 2 * Math.round(reserve[3]) - 2 * s.controlPaddingX
     );
+    const swRingOffset = Math.max(1, space(6) - nb);
+    const meterR = Math.min(r, Math.floor(s.meterThickness / 2));
+    const tabCloseSize = Math.max(12, space(14));
     const selBorderCss = selBorderNone
         ? 'transparent'
         : 'var(--om-selected-border)';
     const chkBorderCss = selBorderNone
         ? 'var(--om-normal-border)'
         : 'var(--om-selected-border)';
-    const swRingOffset = Math.max(1, space(6) - nb);
-    const meterR = Math.min(r, Math.floor(s.meterThickness / 2));
 
+    const fontStack =
+        fam === 'monospace' ? 'monospace' : `"${fam}", monospace`;
     const ctx = {
         R,
         r,
-        fam,
+        font_stack: fontStack,
         chrome_bg: chromeBg,
         f_body: f.body,
         f_bodySmall: f.bodySmall,
@@ -1196,7 +1372,6 @@ export function buildStructureCss(state) {
         f_title: f.title,
         f_heading: f.heading,
         f_display: f.display,
-        s_hairline: s.hairline,
         s_xxs: s.xxs,
         s_xs: s.xs,
         s_sm: s.sm,
@@ -1210,8 +1385,8 @@ export function buildStructureCss(state) {
         s_meterThickness: s.meterThickness,
         s_scrollbarThickness: s.scrollbarThickness,
         header_min_h: Math.max(48, s.controlHeight + 2 * s.sm),
-        win_ctrl_size: s.controlHeight - 2 * Math.round(reserve[0]),
-        spin_btn_size: s.controlHeight - 2 * nb - 2,
+        win_ctrl_size: Math.max(0, s.controlHeight - 2 * Math.round(reserve[0])),
+        spin_btn_size: Math.max(0, s.controlHeight - 2 * nb - 2),
         btn_min_h: btnMinH,
         btn_min_w: btnMinW,
         entry_h: entryH,
@@ -1222,31 +1397,31 @@ export function buildStructureCss(state) {
         b_none: bNone,
         b_popup_thin: bPopupThin,
         b_tip: bTip,
-        b_plain: bPlain,
         b_dialog: bDialog,
-        sw_track_w: trackW - 2 * nb,
-        sw_track_h: trackH - 2 * nb,
+        sw_track_w: Math.max(0, trackW - 2 * nb),
+        sw_track_h: Math.max(0, trackH - 2 * nb),
         sw_r: swR,
         knob,
         sw_knob_margin: Math.max(0, knobInset - nb),
         knob_r: knobR,
         sel_border_css: selBorderCss,
         sw_ring_offset: swRingOffset,
-        chk_size: box - 2 * nb,
+        chk_size: Math.max(0, box - 2 * nb),
         chk_icon_size: Math.round(box * 0.85),
         chk_border_css: chkBorderCss,
-        scale_pad_y: space(8),
+        scale_pad_y: scalePadY,
         slider_knob_half: Math.floor(sliderKnob / 2),
         slider_track: sliderTrack,
         slider_track_half: Math.floor(sliderTrack / 2),
         slider_knob_inner: sliderKnob - 2 * ring,
         slider_knob_margin: Math.floor((sliderKnob - sliderTrack) / 2),
         ring,
-        mark_w: space(1),
-        mark_h: space(4),
+        mark_w: markW,
+        mark_h: markH,
         meter_r: meterR,
-        space_24: space(24),
+        space_24: space24,
         sb_thin: Math.max(2, Math.floor(s.scrollbarThickness / 2)),
+        tab_close_size: tabCloseSize,
     };
     return renderCssDir(CSS_GTK4_DIR, ctx);
 }
@@ -1333,12 +1508,6 @@ function lerpTokensState(fromState, toState, f) {
     };
 }
 
-const DEFAULT_STRINGS = {
-    'common.cancel': 'Cancel',
-    'common.confirm': 'Confirm',
-    'common.search': 'Search...',
-};
-
 const DEFAULT_SPACING = {
     xxs: 2,
     xs: 3,
@@ -1361,6 +1530,7 @@ function snapshotFromState(state, source, revision) {
         source,
         revision,
         themeName: state.theme || 'custom',
+        language: state.language || 'en',
         mode: tk.mode === 'light' ? 'light' : 'dark',
         radius: Math.max(0, Math.round(tk.radius || 0)),
         reduceMotion: Boolean(tk.reduceMotion),
@@ -1417,18 +1587,24 @@ class ThemeController {
         this._fromState = null;
         this._lastStateJson = null;
         this._lastStructureCss = null;
+        this._baseProvider = null;
         this._colorsProvider = null;
         this._structureProvider = null;
         this._hyprCancel = null;
+        this._hyprConn = null;
         this._hyprStream = null;
+        this._hyprRetryId = 0;
+        this._pendingRearm = false;
+        this._disposed = false;
     }
 
     init(fallbackCssPath) {
+        this._disposed = false;
         const display = Gdk.Display.get_default();
 
-        // Resolve the live theme from TOML, Hyprland and fontconfig, then watch them for changes.
-        this._reloadFallback(false);
+        // Arm watchers before initial load so no change falls in between startup and watching.
         this._watchFallback();
+        this._reloadFallback(false);
 
         // Last-resort static baseline CSS if no live or pinned theme resolved.
         if (!this._targetState) {
@@ -1439,8 +1615,9 @@ class ThemeController {
                     Gtk.StyleContext.add_provider_for_display(
                         display,
                         baseProvider,
-                        Gtk.STYLE_PROVIDER_PRIORITY_SETTINGS
+                        Gtk.STYLE_PROVIDER_PRIORITY_USER + 1
                     );
+                    this._baseProvider = baseProvider;
                 }
             } catch (e) {
                 logError(
@@ -1453,8 +1630,15 @@ class ThemeController {
     }
 
     _ensureProviders() {
-        if (this._structureProvider && this._colorsProvider) return;
         const display = Gdk.Display.get_default();
+        if (this._baseProvider && display) {
+            Gtk.StyleContext.remove_provider_for_display(
+                display,
+                this._baseProvider
+            );
+            this._baseProvider = null;
+        }
+        if (this._structureProvider && this._colorsProvider) return;
         this._structureProvider = new Gtk.CssProvider();
         this._colorsProvider = new Gtk.CssProvider();
         if (GLib.getenv('OMARCHY_GTK_DEBUG_CSS')) {
@@ -1467,18 +1651,22 @@ class ThemeController {
             this._colorsProvider.connect('parsing-error', onParseError);
         }
         if (display) {
-            // Above Adwaita, below app/user CSS.
+            // Above ~/.config/gtk-4.0/gtk.css (USER) so the showcase previews fixtures, rounding and fades live.
             Gtk.StyleContext.add_provider_for_display(
                 display,
                 this._structureProvider,
-                Gtk.STYLE_PROVIDER_PRIORITY_SETTINGS
+                Gtk.STYLE_PROVIDER_PRIORITY_USER + 1
             );
             Gtk.StyleContext.add_provider_for_display(
                 display,
                 this._colorsProvider,
-                Gtk.STYLE_PROVIDER_PRIORITY_SETTINGS
+                Gtk.STYLE_PROVIDER_PRIORITY_USER + 1
             );
         }
+    }
+
+    get fading() {
+        return this._fadeId !== 0;
     }
 
     get state() {
@@ -1487,6 +1675,7 @@ class ThemeController {
                 source: 'bundled-css',
                 revision: 0,
                 themeName: 'tokyo-night',
+                language: 'en',
                 mode: 'dark',
                 radius: 0,
                 reduceMotion: false,
@@ -1506,23 +1695,57 @@ class ThemeController {
         return () => this._listeners.delete(callback);
     }
 
+    _closeHyprSocket() {
+        if (this._hyprCancel) {
+            this._hyprCancel.cancel();
+            this._hyprCancel = null;
+        }
+        if (this._hyprConn) {
+            try {
+                this._hyprConn.close(null);
+            } catch {
+                // Ignore close errors during shutdown.
+            }
+            this._hyprConn = null;
+        }
+        this._hyprStream = null;
+    }
+
     dispose() {
+        this._disposed = true;
         this._stopFade();
         if (this._coalesceId) {
             GLib.source_remove(this._coalesceId);
             this._coalesceId = 0;
         }
-        if (this._hyprCancel) {
-            this._hyprCancel.cancel();
-            this._hyprCancel = null;
+        if (this._hyprRetryId) {
+            GLib.source_remove(this._hyprRetryId);
+            this._hyprRetryId = 0;
         }
-        this._hyprStream = null;
+        this._closeHyprSocket();
         for (const m of this._monitors) m.cancel();
         this._monitors = [];
         if (this._themeDirMonitor) {
             this._themeDirMonitor.cancel();
             this._themeDirMonitor = null;
         }
+        const display = Gdk.Display.get_default();
+        if (display) {
+            for (const key of [
+                '_baseProvider',
+                '_structureProvider',
+                '_colorsProvider',
+            ]) {
+                if (this[key]) {
+                    Gtk.StyleContext.remove_provider_for_display(
+                        display,
+                        this[key]
+                    );
+                    this[key] = null;
+                }
+            }
+        }
+        this._lastStructureCss = null;
     }
 
     _emit() {
@@ -1588,12 +1811,23 @@ class ThemeController {
         this._stopFade();
         const themeDuration = Number(tk.motion?.theme ?? 280);
         const reduceMotion = Boolean(tk.reduceMotion);
+        const colorsChanged =
+            !onScreen || buildColorsCss(onScreen) !== buildColorsCss(state);
         const canFade =
             animate &&
             hadInitial &&
             !reduceMotion &&
             themeDuration > 0 &&
-            onScreen;
+            onScreen &&
+            colorsChanged;
+
+        if (!canFade) {
+            this._paintState = state;
+            this._loadColorsCss(state);
+        }
+
+        this._current = snapshotFromState(state, source, this._revision);
+        if (hadInitial) this._emit();
 
         if (canFade) {
             this._fromState = onScreen;
@@ -1601,7 +1835,7 @@ class ThemeController {
             const curve = tk.motion?.ease || [0.25, 0.1, 0.25, 1.0];
             this._fadeId = GLib.timeout_add(
                 GLib.PRIORITY_HIGH_IDLE + 10,
-                16,
+                8,
                 () => {
                     const x =
                         (GLib.get_monotonic_time() - this._fadeStartUs) /
@@ -1621,13 +1855,7 @@ class ThemeController {
                     return GLib.SOURCE_CONTINUE;
                 }
             );
-        } else {
-            this._paintState = state;
-            this._loadColorsCss(state);
         }
-
-        this._current = snapshotFromState(state, source, this._revision);
-        this._emit();
     }
 
     _loadColorsCss(state) {
@@ -1646,6 +1874,8 @@ class ThemeController {
     _reloadFallback(animate) {
         const resolved = resolveFallbackState();
         if (!resolved) {
+            // Keep the last valid theme during transient mid-switch directory swaps.
+            if (this._targetState) return;
             Adw.StyleManager.get_default().set_color_scheme(
                 Adw.ColorScheme.FORCE_DARK
             );
@@ -1653,9 +1883,7 @@ class ThemeController {
             this._emit();
             return;
         }
-        const source = GLib.getenv('OMARCHY_GTK_THEME_DIR')
-            ? 'fixture'
-            : 'live-toml';
+        const source = envOpt('THEME_DIR') ? 'fixture' : 'live-toml';
         this._applyState(resolved, source, animate);
     }
 
@@ -1665,22 +1893,20 @@ class ThemeController {
             this._themeDirMonitor = null;
         }
         const home = GLib.get_home_dir();
+        const stateHome =
+            GLib.getenv('XDG_STATE_HOME') ||
+            GLib.build_filenamev([home, '.local', 'state']);
         const themeDir =
-            GLib.getenv('OMARCHY_GTK_THEME_DIR') ||
-            GLib.build_filenamev([
-                home,
-                '.local',
-                'state',
-                'omarchy',
-                'current',
-                'theme',
-            ]);
+            envOpt('THEME_DIR') ||
+            GLib.build_filenamev([stateHome, 'omarchy', 'current', 'theme']);
         if (!GLib.file_test(themeDir, GLib.FileTest.IS_DIR)) return;
         try {
             this._themeDirMonitor = Gio.File.new_for_path(
                 themeDir
             ).monitor_directory(Gio.FileMonitorFlags.NONE, null);
-            this._themeDirMonitor.connect('changed', () => scheduleReload());
+            this._themeDirMonitor.connect('changed', (_m, f, o) =>
+                scheduleReload(f, o)
+            );
         } catch {
             // Ignore unwatcheable optional directory.
         }
@@ -1688,80 +1914,170 @@ class ThemeController {
 
     _watchFallback() {
         const home = GLib.get_home_dir();
-        const pinnedDir = GLib.getenv('OMARCHY_GTK_THEME_DIR');
+        const pinnedDir = envOpt('THEME_DIR');
         const stateHome =
             GLib.getenv('XDG_STATE_HOME') ||
             GLib.build_filenamev([home, '.local', 'state']);
         const configHome =
             GLib.getenv('XDG_CONFIG_HOME') ||
             GLib.build_filenamev([home, '.config']);
-        const watchDirs = pinnedDir
-            ? [pinnedDir]
+        const relevantNames = {
+            pinned: new Set(['colors.toml', 'shell.toml', 'icons.theme']),
+            current: new Set(['theme', 'theme.name']),
+            theme: new Set(['colors.toml', 'shell.toml', 'icons.theme']),
+            config_omarchy: new Set(['shell.toml', 'icons.theme', 'language']),
+        };
+        const isEventRelevant = (kind, gfile, other) => {
+            const names = [gfile, other]
+                .filter(Boolean)
+                .map(f => f.get_basename())
+                .filter(Boolean);
+            if (names.length === 0) return true;
+            if (kind in relevantNames) {
+                return names.some(n => relevantNames[kind].has(n));
+            }
+            if (kind === 'fontconfig') {
+                return names.some(n => n.endsWith('.conf') || n === 'conf.d');
+            }
+            if (kind === 'hypr') {
+                return names.some(
+                    n => n.endsWith('.conf') || n.endsWith('.lua')
+                );
+            }
+            return true;
+        };
+
+        const watchSpecs = pinnedDir
+            ? [[pinnedDir, 'pinned']]
             : [
-                  GLib.build_filenamev([stateHome, 'omarchy', 'current']),
-                  GLib.build_filenamev([configHome, 'omarchy']),
-                  GLib.build_filenamev([configHome, 'fontconfig']),
-                  GLib.build_filenamev([configHome, 'hypr']),
-                  GLib.build_filenamev([
-                      stateHome,
-                      'omarchy',
-                      'toggles',
+                  [
+                      GLib.build_filenamev([stateHome, 'omarchy', 'current']),
+                      'current',
+                  ],
+                  [
+                      GLib.build_filenamev([configHome, 'omarchy']),
+                      'config_omarchy',
+                  ],
+                  [
+                      GLib.build_filenamev([configHome, 'fontconfig']),
+                      'fontconfig',
+                  ],
+                  [
+                      GLib.build_filenamev([
+                          configHome,
+                          'fontconfig',
+                          'conf.d',
+                      ]),
+                      'fontconfig',
+                  ],
+                  [GLib.build_filenamev([configHome, 'hypr']), 'hypr'],
+                  [
+                      GLib.build_filenamev([
+                          stateHome,
+                          'omarchy',
+                          'toggles',
+                          'hypr',
+                      ]),
                       'hypr',
-                  ]),
+                  ],
               ];
 
         const scheduleReload = (rearmTheme = false) => {
+            this._pendingRearm = this._pendingRearm || rearmTheme;
             if (this._coalesceId) GLib.source_remove(this._coalesceId);
             this._coalesceId = GLib.timeout_add(
                 GLib.PRIORITY_DEFAULT,
                 150,
                 () => {
                     this._coalesceId = 0;
-                    if (rearmTheme)
-                        this._armThemeDirWatch(() => scheduleReload(false));
+                    if (this._disposed) return GLib.SOURCE_REMOVE;
+                    const shouldRearm =
+                        this._pendingRearm ||
+                        (!pinnedDir && !this._themeDirMonitor);
+                    this._pendingRearm = false;
+                    if (shouldRearm)
+                        this._armThemeDirWatch((f, o) => {
+                            if (isEventRelevant('theme', f, o))
+                                scheduleReload(false);
+                        });
                     this._reloadFallback(true);
                     return GLib.SOURCE_REMOVE;
                 }
             );
         };
 
-        for (const dir of watchDirs) {
+        for (const [dir, kind] of watchSpecs) {
             if (!GLib.file_test(dir, GLib.FileTest.IS_DIR)) continue;
             try {
-                const isCurrent = !pinnedDir && dir.endsWith('/current');
+                const isCurrent = kind === 'current';
                 const monitor = Gio.File.new_for_path(dir).monitor_directory(
                     Gio.FileMonitorFlags.NONE,
                     null
                 );
-                monitor.connect('changed', () => scheduleReload(isCurrent));
+                monitor.connect('changed', (_m, f, o) => {
+                    if (isEventRelevant(kind, f, o)) scheduleReload(isCurrent);
+                });
                 this._monitors.push(monitor);
             } catch {
                 // Ignore unwatcheable optional directories.
             }
         }
         if (!pinnedDir) {
-            this._armThemeDirWatch(() => scheduleReload(false));
-            const sock2 = hyprSocketPath('.socket2.sock');
-            if (sock2) {
+            this._armThemeDirWatch((f, o) => {
+                if (isEventRelevant('theme', f, o)) scheduleReload(false);
+            });
+
+            const scheduleHyprReconnect = () => {
+                if (this._disposed || this._hyprRetryId) return;
+                this._hyprRetryId = GLib.timeout_add_seconds(
+                    GLib.PRIORITY_DEFAULT,
+                    2,
+                    () => {
+                        this._hyprRetryId = 0;
+                        connectHyprSocket();
+                        return GLib.SOURCE_REMOVE;
+                    }
+                );
+            };
+
+            const connectHyprSocket = () => {
+                if (this._disposed) return;
+                this._closeHyprSocket();
+                const sock2 = hyprSocketPath('.socket2.sock');
+                if (!sock2) {
+                    scheduleHyprReconnect();
+                    return;
+                }
                 try {
-                    this._hyprCancel = new Gio.Cancellable();
+                    const cancel = new Gio.Cancellable();
+                    this._hyprCancel = cancel;
                     const client = new Gio.SocketClient();
                     const conn = client.connect(
                         Gio.UnixSocketAddress.new(sock2),
-                        this._hyprCancel
+                        cancel
                     );
+                    this._hyprConn = conn;
                     this._hyprStream = new Gio.DataInputStream({
                         base_stream: conn.get_input_stream(),
                     });
                     const readNext = () => {
                         this._hyprStream.read_line_async(
                             GLib.PRIORITY_DEFAULT,
-                            this._hyprCancel,
+                            cancel,
                             (src, res) => {
                                 try {
                                     const [lineBytes] =
                                         src.read_line_finish_utf8(res);
-                                    if (lineBytes === null) return;
+                                    if (lineBytes === null) {
+                                        if (
+                                            !this._disposed &&
+                                            !cancel.is_cancelled()
+                                        ) {
+                                            this._closeHyprSocket();
+                                            scheduleHyprReconnect();
+                                        }
+                                        return;
+                                    }
                                     if (
                                         lineBytes.startsWith('configreloaded>>')
                                     ) {
@@ -1770,12 +2086,15 @@ class ThemeController {
                                     readNext();
                                 } catch (err) {
                                     if (
+                                        !this._disposed &&
+                                        !cancel.is_cancelled() &&
                                         !err.matches?.(
                                             Gio.IOErrorEnum,
                                             Gio.IOErrorEnum.CANCELLED
                                         )
                                     ) {
-                                        this._hyprStream = null;
+                                        this._closeHyprSocket();
+                                        scheduleHyprReconnect();
                                     }
                                 }
                             }
@@ -1783,11 +2102,14 @@ class ThemeController {
                     };
                     readNext();
                 } catch {
-                    this._hyprStream = null;
+                    this._closeHyprSocket();
+                    scheduleHyprReconnect();
                 }
-            }
+            };
+            connectHyprSocket();
         }
     }
 }
 
 export const themeController = new ThemeController();
+export {ThemeController};

@@ -80,8 +80,15 @@ export const ListsPage = GObject.registerClass(
             });
             actionRow3.add_suffix(arrow);
 
+            const switchRow = new Adw.SwitchRow({
+                title: 'Adwaita Switch Row',
+                subtitle: 'Native Adw.SwitchRow control',
+                active: true,
+            });
+
             actionGroup.add(actionRow1);
             actionGroup.add(actionRow2);
+            actionGroup.add(switchRow);
             actionGroup.add(actionRow3);
 
             mainBox.append(actionGroup);

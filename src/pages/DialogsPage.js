@@ -165,7 +165,8 @@ export const DialogsPage = GObject.registerClass(
                     website: 'https://omarchy.org',
                     issue_url:
                         'https://github.com/bjarneo/omarchy-gtk-theme/issues',
-                    license_type: Gtk.License.MIT_X11,
+                    license_type: Gtk.License.CUSTOM,
+                    license: 'ISC License',
                 });
                 aboutDialog.present(this.get_root());
             });

@@ -14,15 +14,16 @@ independente e resolve os tokens por conta própria (`colors.toml`, `shell.toml`
 - Fontes: `current/theme/colors.toml`, `current/theme/shell.toml`, `~/.config/omarchy/shell.toml` (usuário vence),
   Hyprland (`decoration:rounding` -> `radius`, `general:gaps_out`, `animations:enabled` -> `reduceMotion`), fontconfig `monospace`,
   `icons.theme`.
-- Há dois resolvedores equivalentes: `resolve_state()` em `bin/omarchy-gtk-apply` e `resolveFallbackState()` em `src/theme.js`.
+- Há dois resolvedores equivalentes: `resolve_state()` em `omarchy_gtk/tokens.py` (reexportado por `bin/omarchy-gtk-apply`) e `resolveFallbackState()` em `src/theme.js`.
   Ambos são validados contra `tests/fixtures/expected/*.json`.
 - Estados (`[controls]`): prioridade **pressed > focus > hover-cursor > selected > normal**. Preenchimentos: normal 0.04,
   hover 0.08, selected 0.18, pressed 0.22, selection 0.35; bordas: normal 0.4, hover 0.25, selected largura 0, focus espelha hover.
   Foco **parece hover**, sem outline.
-- Roles: `textDim` (dark_foreground ou foreground darker 1.5), `textFaint` (muted), `track` (foreground 0.12).
+- Roles: `textDim` (dark_foreground ou foreground darker 1.5), `textFaint` (muted), `track` (foreground 0.12); `accent_fg`/`urgent_fg`/`success_fg`/`warning_fg` calculados por contraste WCAG (luminância > 0.179, padrão Folio); `knob_off`/`chevron` adaptados por `mode` (escurecidos no dark, suavizados via `mix_color` no light).
 - Raio: `radius` do Hyprland (padrão 0). Partes pequenas `min(4, radius)`; switches/knobs são os únicos redondos, e switches só
   viram pílula se `radius > 0`.
-- Overrides: `OMARCHY_GTK_THEME_DIR`, `OMARCHY_GTK_ROUNDING`, `OMARCHY_GTK_REDUCE_MOTION`, `OMARCHY_GTK_FONT_FAMILY`.
+- Overrides: `OMARCHY_GTK_THEME_DIR`, `OMARCHY_GTK_ROUNDING`, `OMARCHY_GTK_REDUCE_MOTION`, `OMARCHY_GTK_FONT_FAMILY`, `OMARCHY_GTK_ICON_THEME` (aceita `OMARCHY_UI_*` como fallback).
+- `bin/omarchy-gtk-apply`: também expõe `--dump-tokens` (JSON dos tokens resolvidos) e `--sync-baseline` (regenera `src/style.css`), usa escrita atômica + `flock`, filtra eventos irrelevantes no watcher, reconecta ao `.socket2.sock` do Hyprland a cada 2 s, prefere ícones simbólicos do Papirus (`-gtk-icon-style: symbolic` no GTK 3/4 + Papirus symbolic antes do Adwaita em `omarchy_gtk/icons.py`), e sincroniza pastas/drives Papirus com fast-path por carimbo `.omarchy-gtk-icons.json`.
 
 ## 3. Filosofia visual (ordem em que agentes mais erram)
 
@@ -34,21 +35,22 @@ independente e resolve os tokens por conta própria (`colors.toml`, `shell.toml`
 6. Seguir o tema ao vivo; nunca cachear cores no startup.
 
 - Nunca hardcode de cor, raio, fonte, tamanho ou duração que um token cubra.
-- Padrão de bordas (alinhado ao Folio / Omarchy UI):
-  - Botões (`normal`, `hover`, `focus`, `checked`, `suggested-action`): sem borda (`border-color: transparent`), apenas preenchimento; `:disabled` usa `border-color: track` (`flat:disabled` sem borda).
-  - Divisórias estruturais e contêineres (`headerbar`, `actionbar`, `searchbar`, `paned > separator`, `placessidebar`, `frame`, `.card`, `list.boxed-list`): `1px solid track`.
-  - Inputs (`entry`, `spinbutton`, `combobox`/`dropdown`, `textview`): bordados em repouso (`b_normal` -> `b_hover` -> `b_focus`).
-  - Superfícies flutuantes (`popover`, `menu`, `tooltip`, `dialog`): borda externa de 1px (`b_popup_thin`, `b_tip`, `b_dialog`).
+- Padrão visual (alinhado ao Folio / Omarchy UI):
+  - Botões (`normal`, `hover`, `focus`, `checked`, `suggested-action`): sem borda (`border-color: transparent`), apenas preenchimento; `:disabled` usa `border-color: track` (`flat:disabled` sem borda) e `--disabled-opacity: 100%` no GTK 4 para evitar duplo escurecimento do Adwaita. Botões de diálogo usam `f_body` e `radius` normal.
+  - Divisórias estruturais e contêineres (`headerbar`, `actionbar`, `searchbar`, `paned > separator`, `.sidebar-pane`, `placessidebar`, `frame`, `.card`, `list.boxed-list`): `1px solid track`.
+  - Seleção e indicadores ativos: listas/treeviews/calendário usam `accent_fill` + texto `accent`; sidebars (`.navigation-sidebar`, `placessidebar`, `stacksidebar`) usam `accent_fill` + texto `fg` com margem horizontal; switches e caixas de check/radio seguem foreground glass neutro (`selected_fill`/`selected_text`, com acento apenas no glifo do check/radio); abas ativas usam `linear-gradient` (nunca `box-shadow: inset`, que entorta em U com `radius > 0`).
+  - Inputs (`entry`, `spinbutton`, `combobox`/`dropdown`, `textview`): bordados em repouso (`b_normal` -> `b_hover` -> `b_focus`); `row.entry` (`Adw.EntryRow`) fica limpo dentro da `boxed-list` sem borda dupla.
+  - Superfícies flutuantes (`popover`, `menu`, `tooltip`, `dialog.alert > sheet`): borda externa de 1px (`b_popup_thin`, `b_tip`, `b_dialog`); menus seguem o leve respiro do Folio (`padding: s_sm 0` no contêiner + `margin: 0 s_sm` nos itens, separadores de borda a borda e `popover.menu > stack > box { padding: 0; margin: -10px; }` no GTK 3); `bottom-sheet > sheet` só no topo; janelas top-level (`messagedialog.csd`, `window.messagedialog`) ficam sem borda interna (enquadradas pelo Hyprland), com `messagedialog .titlebar` opaco em `bg` para evitar faixa transparente no topo; `.inline-toolbar` usa `chrome_bg` + hairline completa e `separator` transparente. Apenas `.suggested-action` recebe fundo `accent` (não `.default`).
 
 ## 4. Arquitetura do projeto
 
-- `bin/omarchy-gtk-apply`: gera `~/.config/gtk-4.0/omarchy.css` e `~/.config/gtk-3.0/omarchy.css`
-  (`--install-hooks`, `--enable-watch`, `--disable-watch`, `--watch`, `--theme-dir`, `--rounding`, `--print-gtk4`, `--print-gtk3`,
+- `omarchy_gtk/` (`tokens.py`, `css.py`, `icons.py`, `desktop.py`, `watch.py`, `cli.py`) + `bin/omarchy-gtk-apply` (entrypoint fino): gera `~/.config/gtk-4.0/omarchy.css` e `~/.config/gtk-3.0/omarchy.css`
+  (`--install-hooks`, `--enable-watch`, `--disable-watch`, `--watch`, `--theme-dir`, `--rounding`, `--dump-tokens`, `--sync-baseline`, `--print-gtk4`, `--print-gtk3`,
   `--uninstall`); resolve os tokens com `resolve_state()` (paridade testada
   em 23 temas x raios 0 e 8). `bin/omarchy-gtk-hook` roda em `theme-set`/`font-set`.
-- `src/theme.js`: controller vivo do showcase (GJS) com os mesmos tokens; `src/style.css`: baseline Tokyo Night standalone.
-- `css/{gtk4,gtk3,apps}/*.css`: templates CSS modulares por grupo de widgets e por aplicativo (`libreoffice-gtk3.css`, `xdg-portal-gtk3.css`), consumidos por `bin/omarchy-gtk-apply` e `src/theme.js`.
-- `bin/omarchy-gtk-snap`: renderiza snapshots PNG headless do showcase via `gtk4-broadwayd` (`OMARCHY_GTK_SNAP`, `OMARCHY_GTK_SNAP_PAGE`, `OMARCHY_GTK_SNAP_SCALE`).
+- `src/theme.js`: controller vivo do showcase (GJS) com os mesmos tokens, registrado em `PRIORITY_USER + 1` para pré-visualizar fixtures/raios/fades mesmo com o tema desktop instalado; `src/style.css`: baseline Tokyo Night standalone (`bin/omarchy-gtk-apply --sync-baseline`).
+- `css/{gtk4,gtk3,apps}/*.css`: templates CSS modulares por grupo de widgets e por aplicativo (`libreoffice-gtk3.css`, `xdg-portal-gtk3.css`), consumidos por `omarchy_gtk/css.py` e `src/theme.js`.
+- `bin/omarchy-gtk-snap`: renderiza snapshots PNG headless do showcase via `gtk4-broadwayd` (`[--rounding N] <out.png> [page] [theme-dir]`, isolando `XDG_CONFIG_HOME` para fixtures).
 - **Três geradores GTK 4 devem ficar idênticos**: Python (`generate_gtk4_css`), `theme.js` e `src/style.css`.
   Teste: `test_style_css_matches_tokyo_night_gtk4_baseline` + `gjs -m tests/test_theme.mjs`.
 - Testes: `python3 tests/test_apply_parity.py -v` e `gjs -m tests/test_theme.mjs` (npm pode não estar no PATH).
@@ -71,9 +73,9 @@ independente e resolve os tokens por conta própria (`colors.toml`, `shell.toml`
 - Medir bordas: `Gtk.StyleContext` + `Gtk.WidgetPath` (`border-*-width`, `outline-width`) por estado; screenshots via
   `gtk3-widget-factory` + `grim -g` + Atspi (`GTK_MODULES=atk-bridge`) para trocar de página.
 
-## 10. Como trabalhar
+## 5. Como trabalhar
 
-1. Ler `spec/tokens.md`, `spec/following.md`, `spec/components.md` e `gtk/src/omarchy-css.c` antes de opinar.
-2. Qualquer regra nova de CSS vai para os geradores Python, `theme.js` e `style.css` (GTK 4) ou só para `generate_gtk3_css` (GTK 3).
+1. Ler `css/` (`gtk4/`, `gtk3/`, `apps/`), `bin/omarchy-gtk-apply` e `src/theme.js` antes de opinar.
+2. Qualquer regra nova de CSS vai para `css/gtk4/` (mantendo `bin/omarchy-gtk-apply`, `src/theme.js` e `src/style.css` idênticos) ou para `css/gtk3/` / `css/apps/`.
 3. Verificar com os testes, comparar com captura visual (mais de um tema/raio) e rodar `--install-hooks` no final.
 4. Só afirmar o que foi lido no código ou observado em saída de comando.
