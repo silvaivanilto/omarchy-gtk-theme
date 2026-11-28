@@ -4,7 +4,7 @@ headerbar entry { padding: 0 {{s_md}}px; }
 headerbar entry + label, headerbar label + entry { margin-left: {{s_md}}px; }
 entry:hover, spinbutton:hover, searchentry:hover, passwordentry:hover, .entry:not(row):hover { background: var(--om-hover-fill); {{b_hover}} }
 entry:focus-within, spinbutton:focus-within, searchentry:focus-within, passwordentry:focus-within, .entry:not(row):focus-within { background: var(--om-focus-fill); {{b_focus}} }
-entry:disabled, spinbutton:disabled, passwordentry:disabled, searchentry:disabled, .entry:not(row):disabled { color: var(--om-faint); background: transparent; {{b_normal}} border-color: var(--om-track); filter: none; }
+entry:disabled, spinbutton:disabled, passwordentry:disabled, searchentry:disabled, .entry:not(row):disabled { color: var(--om-faint); background: transparent; {{b_normal}} border-color: var(--om-track); border-image: none; filter: none; }
 text > placeholder, entry > text > placeholder, entry placeholder { color: var(--om-faint); opacity: 1; }
 entry image, searchentry image { color: var(--om-dim); }
 entry button, passwordentry button, searchentry button, row.entry button,
@@ -26,7 +26,7 @@ combobox > box.linked:not(.vertical) > button.combo:not(:first-child), combobox 
 combobox > box.linked > entry:not(:only-child), combobox > .linked > entry:not(:only-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 combobox > box.linked > entry + button.combo, combobox > box.linked > entry + button.combo:hover, combobox > box.linked > entry + button.combo:focus-visible, combobox > box.linked > entry + button.combo:checked, combobox > box.linked > entry + button.combo:checked:hover, combobox > box.linked > entry + button.combo:active, combobox > box.linked > entry + button.combo:checked:active,
 combobox > .linked > entry + button.combo, combobox > .linked > entry + button.combo:hover, combobox > .linked > entry + button.combo:focus-visible, combobox > .linked > entry + button.combo:checked, combobox > .linked > entry + button.combo:checked:hover, combobox > .linked > entry + button.combo:active, combobox > .linked > entry + button.combo:checked:active { {{b_normal}} border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
-combobox > box.linked > entry + button.combo:disabled, combobox > .linked > entry + button.combo:disabled { {{b_normal}} border-color: var(--om-track); border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+combobox > box.linked > entry + button.combo:disabled, combobox > .linked > entry + button.combo:disabled { {{b_normal}} border-color: var(--om-track); border-image: none; border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 combobox > box.linked > entry:hover + button.combo, combobox > box.linked > entry:hover + button.combo:hover, combobox > box.linked > entry:hover + button.combo:checked, combobox > box.linked > entry:hover + button.combo:checked:hover, combobox > box.linked > entry:hover + button.combo:active,
 combobox > .linked > entry:hover + button.combo, combobox > .linked > entry:hover + button.combo:hover, combobox > .linked > entry:hover + button.combo:checked, combobox > .linked > entry:hover + button.combo:checked:hover, combobox > .linked > entry:hover + button.combo:active { background: var(--om-hover-fill); {{b_hover}} border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 combobox > box.linked > entry:focus-within + button.combo, combobox > box.linked > entry:focus-within + button.combo:hover, combobox > box.linked > entry:focus-within + button.combo:focus-visible, combobox > box.linked > entry:focus-within + button.combo:checked, combobox > box.linked > entry:focus-within + button.combo:checked:hover, combobox > box.linked > entry:focus-within + button.combo:active, combobox > box.linked > entry:focus-within + button.combo:checked:active,
@@ -35,7 +35,7 @@ textview, textview > text { background: transparent; color: var(--om-fg); caret-
 textview.view, .frame > textview { background: var(--om-normal-fill); border-radius: {{R}}px; {{b_normal}} padding: {{s_controlPaddingY}}px {{s_controlPaddingX}}px; }
 textview.view:hover, .frame > textview:hover { background: var(--om-hover-fill); {{b_hover}} }
 textview.view:focus-within, textview.view:focus, .frame > textview:focus-within, .frame > textview:focus { background: var(--om-focus-fill); {{b_focus}} }
-textview.view:disabled, .frame > textview:disabled { background: transparent; color: var(--om-faint); {{b_normal}} border-color: var(--om-track); filter: none; }
+textview.view:disabled, .frame > textview:disabled { background: transparent; color: var(--om-faint); {{b_normal}} border-color: var(--om-track); border-image: none; filter: none; }
 frame textview.view, frame textview.view:hover, frame textview.view:focus-within, frame textview.view:focus, frame textview.view:disabled,
 list.boxed-list textview.view, list.boxed-list textview.view:hover, list.boxed-list textview.view:focus-within, list.boxed-list textview.view:focus, list.boxed-list textview.view:disabled,
 .card textview.view, .card textview.view:hover, .card textview.view:focus-within, .card textview.view:focus, .card textview.view:disabled { border: none; border-image: none; border-radius: 0; }

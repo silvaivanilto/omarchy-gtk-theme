@@ -3,8 +3,6 @@
 
 from __future__ import annotations
 
-import importlib.machinery
-import importlib.util
 import json
 import os
 import shutil
@@ -21,11 +19,10 @@ APPLY_PATH = ROOT / "bin" / "omarchy-gtk-apply"
 FIXTURES_DIR = ROOT / "tests" / "fixtures" / "themes"
 EXPECTED_DIR = ROOT / "tests" / "fixtures" / "expected"
 
-_loader = importlib.machinery.SourceFileLoader("omarchy_gtk_apply", str(APPLY_PATH))
-_spec = importlib.util.spec_from_loader("omarchy_gtk_apply", _loader)
-assert _spec is not None
-mod = importlib.util.module_from_spec(_spec)
-_loader.exec_module(mod)
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from omarchy_gtk import cli, css, desktop, icons, tokens, watch  # noqa: E402
 
 GTK3_MARKERS = (
     "@define-color theme_unfocused_fg_color",
@@ -61,26 +58,26 @@ def fixture_themes() -> list[Path]:
 
 class ApplyTests(unittest.TestCase):
     def test_parse_color_token_all_forms(self) -> None:
-        self.assertEqual(mod._parse_color_token("#abc"), (0xAA, 0xBB, 0xCC, 1.0))
-        self.assertEqual(mod._parse_color_token("#7aa2f7"), (0x7A, 0xA2, 0xF7, 1.0))
-        c = mod._parse_color_token("#7aa2f780")
+        self.assertEqual(tokens._parse_color_token("#abc"), (0xAA, 0xBB, 0xCC, 1.0))
+        self.assertEqual(tokens._parse_color_token("#7aa2f7"), (0x7A, 0xA2, 0xF7, 1.0))
+        c = tokens._parse_color_token("#7aa2f780")
         self.assertIsNotNone(c)
         self.assertAlmostEqual(c[3], 0x80 / 255.0, places=4)
-        c2 = mod._parse_color_token("0x80ff0000")
+        c2 = tokens._parse_color_token("0x80ff0000")
         self.assertIsNotNone(c2)
         self.assertEqual(c2[:3], (255, 0, 0))
         self.assertAlmostEqual(c2[3], 0x80 / 255.0, places=4)
-        self.assertEqual(mod._parse_color_token("rgb(33ccff)"), (0x33, 0xCC, 0xFF, 1.0))
-        c3 = mod._parse_color_token("rgba(33ccffee)")
+        self.assertEqual(tokens._parse_color_token("rgb(33ccff)"), (0x33, 0xCC, 0xFF, 1.0))
+        c3 = tokens._parse_color_token("rgba(33ccffee)")
         self.assertIsNotNone(c3)
         self.assertEqual(c3[:3], (0x33, 0xCC, 0xFF))
         self.assertAlmostEqual(c3[3], 0xEE / 255.0, places=4)
-        self.assertEqual(mod._parse_color_token("rgb(1, 2, 3)"), (1, 2, 3, 1.0))
-        self.assertEqual(mod._parse_color_token("rgba(1, 2, 3, 0.5)"), (1, 2, 3, 0.5))
-        self.assertIsNone(mod._parse_color_token("rgba(1, 2, 3, .)"))
-        self.assertIsNone(mod._parse_color_token("rgba(1, 2, 3)"))
-        self.assertIsNone(mod._parse_color_token("rgb(33ccffee)"))
-        self.assertIsNone(mod._parse_color_token("accent"))
+        self.assertEqual(tokens._parse_color_token("rgb(1, 2, 3)"), (1, 2, 3, 1.0))
+        self.assertEqual(tokens._parse_color_token("rgba(1, 2, 3, 0.5)"), (1, 2, 3, 0.5))
+        self.assertIsNone(tokens._parse_color_token("rgba(1, 2, 3, .)"))
+        self.assertIsNone(tokens._parse_color_token("rgba(1, 2, 3)"))
+        self.assertIsNone(tokens._parse_color_token("rgb(33ccffee)"))
+        self.assertIsNone(tokens._parse_color_token("accent"))
 
     def test_hypr_socket_discovery_without_signature(self) -> None:
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp}):
@@ -96,7 +93,7 @@ class ApplyTests(unittest.TestCase):
             os.utime(older, (now - 100, now - 100))
             os.utime(newer, (now - 10, now - 10))
             os.utime(empty, (now, now))
-            self.assertEqual(mod._hypr_socket_path(".socket.sock"), str(newer / ".socket.sock"))
+            self.assertEqual(tokens._hypr_socket_path(".socket.sock"), str(newer / ".socket.sock"))
 
     def test_shell_toml_extended_literals_and_control_gradients(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -114,7 +111,7 @@ class ApplyTests(unittest.TestCase):
                 '[menu]\nselected-text = "hyprland.active-border"\n'
             )
             with theme_env(tdir, 0, reduce_motion=True):
-                st = mod.resolve_state()
+                st = tokens.resolve_state()
             controls = st["tokens"]["controls"]
             self.assertEqual(controls["normal"]["fill"][:7], "#aabbcc")
             self.assertEqual(controls["normal"]["border"]["widths"], [1, 1, 2, 1])
@@ -144,17 +141,17 @@ class ApplyTests(unittest.TestCase):
         self.assertEqual(data["palette"]["background"], "#1a1b26ff")
 
     def test_ttf_line_height_ratio_matches_system_monospace(self) -> None:
-        fam, fpath = mod._resolve_font_info("monospace")
+        fam, fpath = tokens._resolve_font_info("monospace")
         if fpath is None or fpath.suffix.lower() not in (".ttf", ".otf"):
             self.skipTest("System monospace font is not TTF/OTF")
-        ratio = mod._ttf_line_height_ratio(fpath)
+        ratio = tokens._ttf_line_height_ratio(fpath)
         self.assertIsNotNone(ratio)
         assert ratio is not None
         self.assertGreaterEqual(ratio, 0.8)
         self.assertLess(ratio, 3.0)
-        mod._LINE_HEIGHT_CACHE.pop(fam, None)
-        mod._FONT_FILE_CACHE[fam] = fpath
-        self.assertAlmostEqual(mod._font_line_height_ratio(fam), ratio, places=6)
+        tokens._LINE_HEIGHT_CACHE.pop(fam, None)
+        tokens._FONT_FILE_CACHE[fam] = fpath
+        self.assertAlmostEqual(tokens._font_line_height_ratio(fam), ratio, places=6)
 
     def test_watch_live_theme_switch(self) -> None:
         try:
@@ -217,20 +214,22 @@ class ApplyTests(unittest.TestCase):
             finally:
                 proc.terminate()
                 try:
-                    proc.wait(timeout=3)
+                    rc = proc.wait(timeout=3)
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait(timeout=2)
+                    rc = -1
                 if proc.stderr:
                     proc.stderr.close()
+            self.assertEqual(rc, 0, "watcher must exit cleanly with code 0 on SIGTERM")
 
     def test_apply_and_uninstall_in_temp_config(self) -> None:
         theme_dir = FIXTURES_DIR / "tokyo-night"
         with tempfile.TemporaryDirectory() as tmp, theme_env(theme_dir, 8):
-            st = mod.resolve_state()
+            st = tokens.resolve_state()
             gtk4_dir = Path(tmp) / "gtk-4.0"
             gtk3_dir = Path(tmp) / "gtk-3.0"
-            mod.apply_state(st, gtk4_dir, gtk3_dir, "test", quiet=True)
+            desktop.apply_state(st, gtk4_dir, gtk3_dir, "test", quiet=True)
             css4 = (gtk4_dir / "omarchy.css").read_text()
             css3 = (gtk3_dir / "omarchy.css").read_text()
             self.assertIn("--om-accent-fg:", css4)
@@ -242,7 +241,7 @@ class ApplyTests(unittest.TestCase):
             self.assertIn("border-radius: 8px;", css4)
             self.assertIn("border-radius: 8px;", css3)
             self.assertIn('@import url("omarchy.css");', (gtk4_dir / "gtk.css").read_text())
-            mod.update_import_block(gtk4_dir / "gtk.css", "", uninstall=True)
+            desktop.update_import_block(gtk4_dir / "gtk.css", "", uninstall=True)
             self.assertFalse((gtk4_dir / "gtk.css").exists())
 
     def test_syncs_font_icons_and_color_scheme_to_settings_ini(self) -> None:
@@ -253,18 +252,23 @@ class ApplyTests(unittest.TestCase):
             gtk4_dir = Path(tmp) / "gtk-4.0"
             gtk4_dir.mkdir()
             (gtk4_dir / "settings.ini").write_text("[Settings]\ngtk-decoration-layout=:\n")
-            mod.apply_state(mod.resolve_state(), gtk4_dir, Path(tmp) / "gtk-3.0", "test", quiet=True)
+            desktop.apply_state(tokens.resolve_state(), gtk4_dir, Path(tmp) / "gtk-3.0", "test", quiet=True)
             ini = (gtk4_dir / "settings.ini").read_text()
             self.assertIn("gtk-font-name=Test Mono 9", ini)
             self.assertIn("gtk-icon-theme-name=Adwaita", ini)
             self.assertIn("gtk-application-prefer-dark-theme=1", ini)
             self.assertIn("gtk-decoration-layout=:", ini)
-            mod.sync_gtk_settings_ini(gtk4_dir, None)
+            desktop.sync_gtk_settings_ini(gtk4_dir, None)
             self.assertEqual((gtk4_dir / "settings.ini").read_text().strip(), "[Settings]\ngtk-decoration-layout=:")
             # Duplicate keys in user-edited settings.ini must not crash sync_gtk_settings_ini
             (gtk4_dir / "settings.ini").write_text("[Settings]\ngtk-font-name=Old 10\ngtk-font-name=Other 11\n")
-            mod.sync_gtk_settings_ini(gtk4_dir, {"gtk-font-name": "Test Mono 9", "gtk-icon-theme-name": "Adwaita", "gtk-application-prefer-dark-theme": "1"})
+            desktop.sync_gtk_settings_ini(gtk4_dir, {"gtk-font-name": "Test Mono 9", "gtk-icon-theme-name": "Adwaita", "gtk-application-prefer-dark-theme": "1"})
             self.assertIn("gtk-font-name=Test Mono 9", (gtk4_dir / "settings.ini").read_text())
+            # Uninstalling when [Settings] becomes empty must keep unrelated sections intact
+            (gtk4_dir / "settings.ini").write_text("[Settings]\ngtk-font-name=Test Mono 9\n\n[Custom]\nfoo=bar\n")
+            desktop.sync_gtk_settings_ini(gtk4_dir, None)
+            self.assertTrue((gtk4_dir / "settings.ini").is_file())
+            self.assertEqual((gtk4_dir / "settings.ini").read_text().strip(), "[Custom]\nfoo=bar")
 
     def test_sync_symbolic_folder_icons_for_yaru_theme(self) -> None:
         if not Path("/usr/share/icons/Yaru-blue-dark/index.theme").is_file():
@@ -274,14 +278,14 @@ class ApplyTests(unittest.TestCase):
             os.environ, {"OMARCHY_GTK_ICON_THEME": "Yaru-blue-dark"}
         ):
             data_home = Path(tmp)
-            st = mod.resolve_state()
-            self.assertTrue(mod.sync_symbolic_folder_icons(st, data_home, uninstall=False))
+            st = tokens.resolve_state()
+            self.assertTrue(icons.sync_symbolic_folder_icons(st, data_home, uninstall=False))
             for sub in ("16x16/places", "24x24/places", "48x48/places"):
                 self.assertTrue((data_home / "icons/Yaru-blue-dark" / sub / "folder.svg").is_file(), sub)
                 self.assertTrue((data_home / "icons/Yaru-blue-dark" / sub / "user-home-symbolic.svg").is_file(), sub)
                 self.assertTrue((data_home / "icons/Yaru-blue-dark" / sub / "inode-directory.svg").is_file(), sub)
                 self.assertTrue((data_home / "icons/Yaru-blue-dark" / sub / "folder-open.svg").is_file(), sub)
-            self.assertTrue(mod.sync_symbolic_folder_icons(st, data_home, uninstall=True))
+            self.assertTrue(icons.sync_symbolic_folder_icons(st, data_home, uninstall=True))
             self.assertFalse((data_home / "icons/Yaru-blue-dark").exists())
 
     def test_desktop_settings_matches_icon_theme_to_mode(self) -> None:
@@ -297,13 +301,13 @@ class ApplyTests(unittest.TestCase):
         }
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("OMARCHY_GTK_ICON_THEME", None)
-            self.assertEqual(mod.desktop_settings(dark_st)["gtk-icon-theme-name"], "Yaru-blue-dark")
-            self.assertEqual(mod.desktop_settings(light_st)["gtk-icon-theme-name"], "Yaru-blue")
+            self.assertEqual(desktop.desktop_settings(dark_st)["gtk-icon-theme-name"], "Yaru-blue-dark")
+            self.assertEqual(desktop.desktop_settings(light_st)["gtk-icon-theme-name"], "Yaru-blue")
             if Path("/usr/share/icons/Papirus-Dark/index.theme").is_file():
                 missing_dark = {**dark_st, "iconTheme": "NonExistent-Icon-Theme"}
                 missing_light = {**light_st, "iconTheme": "NonExistent-Icon-Theme"}
-                self.assertEqual(mod.desktop_settings(missing_dark)["gtk-icon-theme-name"], "Papirus-Dark")
-                self.assertEqual(mod.desktop_settings(missing_light)["gtk-icon-theme-name"], "Papirus-Light")
+                self.assertEqual(desktop.desktop_settings(missing_dark)["gtk-icon-theme-name"], "Papirus-Dark")
+                self.assertEqual(desktop.desktop_settings(missing_light)["gtk-icon-theme-name"], "Papirus-Light")
 
     def test_papirus_theme_mode_and_folder_color_sync(self) -> None:
         if not Path("/usr/share/icons/Papirus-Dark/index.theme").is_file():
@@ -313,9 +317,9 @@ class ApplyTests(unittest.TestCase):
             os.environ, {"OMARCHY_GTK_ICON_THEME": "Papirus-Dark"}
         ):
             data_home = Path(tmp)
-            st = mod.resolve_state()
-            self.assertEqual(mod.nearest_papirus_folder_color(st["tokens"]["palette"]["accent"]), "nordic")
-            self.assertTrue(mod.sync_symbolic_folder_icons(st, data_home, uninstall=False))
+            st = tokens.resolve_state()
+            self.assertEqual(icons.nearest_papirus_folder_color(st["tokens"]["palette"]["accent"]), "nordic")
+            self.assertTrue(icons.sync_symbolic_folder_icons(st, data_home, uninstall=False))
             fg_hex = st["tokens"]["palette"]["foreground"][:7]
             folder_16 = data_home / "icons/Papirus-Dark/16x16/places/folder.svg"
             folder_16_2x = data_home / "icons/Papirus-Dark/16x16@2x/places/folder.svg"
@@ -367,7 +371,7 @@ class ApplyTests(unittest.TestCase):
                 self.assertIn(fg_hex, raw, f"{svg_path.name} missing fg_hex")
                 for dark_leak in ("#2e3434", "#2e3436", "#444444", "#2d3336", "#474747"):
                     self.assertNotIn(dark_leak, raw.lower(), f"{svg_path.name} leaked {dark_leak}")
-            self.assertTrue(mod.sync_symbolic_folder_icons(st, data_home, uninstall=True))
+            self.assertTrue(icons.sync_symbolic_folder_icons(st, data_home, uninstall=True))
             self.assertFalse((data_home / "icons/Papirus-Dark").exists())
 
     def test_gtk3_css_parses_and_covers_controls(self) -> None:
@@ -384,9 +388,9 @@ class ApplyTests(unittest.TestCase):
             for rounding in (0, 8):
                 ctx = f"{theme_dir.name} r={rounding}"
                 with theme_env(theme_dir, rounding):
-                    css3 = mod.generate_gtk3_css(mod.resolve_state())
-                    lo_css = mod.generate_libreoffice_css(mod.resolve_state())
-                    xp_css = mod.generate_xdg_portal_css(mod.resolve_state())
+                    css3 = css.generate_gtk3_css(tokens.resolve_state())
+                    lo_css = css.generate_libreoffice_css(tokens.resolve_state())
+                    xp_css = css.generate_xdg_portal_css(tokens.resolve_state())
                 self.assertIn("toolbutton", lo_css, f"{ctx} libreoffice css empty")
                 self.assertNotIn(":focus-within", lo_css)
                 for marker in GTK3_MARKERS:
@@ -420,7 +424,7 @@ class ApplyTests(unittest.TestCase):
             self.skipTest("GTK 3 GI bindings not available")
 
         with theme_env(tokyo, 8):
-            css3 = mod.generate_gtk3_css(mod.resolve_state())
+            css3 = css.generate_gtk3_css(tokens.resolve_state())
         self.assertIn("border-radius: 8px; font-size: 12px;", css3)
         self.assertIn("-gtk-icon-style: symbolic;", css3)
 
@@ -660,7 +664,7 @@ class ApplyTests(unittest.TestCase):
         # LibreOffice add-on: menubar borderless, toolbar carries only bottom hairline,
         # and disabled box#combobox entry + button.combo share identical track border opacity
         with theme_env(tokyo, 0):
-            lo_css = mod.generate_libreoffice_css(mod.resolve_state())
+            lo_css = css.generate_libreoffice_css(tokens.resolve_state())
         lo_provider = Gtk.CssProvider()
         lo_provider.load_from_data(lo_css.encode("utf-8"))
 
@@ -683,7 +687,8 @@ class ApplyTests(unittest.TestCase):
         self.assertEqual((lo_mb_b.top, lo_mb_b.right, lo_mb_b.bottom, lo_mb_b.left), (0, 0, 0, 0))
         self.assertEqual((lo_tb_b.top, lo_tb_b.right, lo_tb_b.bottom, lo_tb_b.left), (0, 0, 1, 0))
         _, lo_dis_e_col = probe_lo([("box", ["linked"]), ("entry", ["combo"])], Gtk.StateFlags.INSENSITIVE)
-        self.assertIn("box#combobox > entry:not(:only-child) + button.combo:disabled { border-color:", lo_css)
+        self.assertIn("box#combobox > entry:not(:only-child) + button.combo:disabled {", lo_css)
+        self.assertIn("border-image: none; border-left-width: 0;", lo_css)
         # Verify disabled button.combo border alpha equals disabled entry border alpha (track)
         sibs_lo = Gtk.WidgetPath()
         pe = sibs_lo.append_type(Gtk.Widget.__gtype__)
@@ -707,6 +712,140 @@ class ApplyTests(unittest.TestCase):
         lo_dis_b_col = ctx_lo_btn.get_property("border-top-color", Gtk.StateFlags.INSENSITIVE)
         self.assertAlmostEqual(lo_dis_e_col.alpha, lo_dis_b_col.alpha, places=3)
 
+        # LibreOffice updateSettings() probes synthetic GtkTextView.view:selected without CSS object_name
+        # and drops alpha from background-color for HighlightColor / AccentColor (e.g. Calc active headers).
+        import warnings
+
+        wp_lo_hl = Gtk.WidgetPath()
+        wp_lo_hl.append_type(Gtk.TextView.__gtype__)
+        wp_lo_hl.iter_add_class(-1, "view")
+        ctx_lo_hl = Gtk.StyleContext()
+        ctx_lo_hl.set_path(wp_lo_hl)
+        ctx_lo_hl.add_provider(provider, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+        ctx_lo_hl.add_provider(lo_provider, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
+        ctx_lo_hl.set_state(Gtk.StateFlags.SELECTED)
+        lo_hl_fg = ctx_lo_hl.get_color(Gtk.StateFlags.SELECTED)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            lo_hl_bg = ctx_lo_hl.get_background_color(Gtk.StateFlags.SELECTED)
+        self.assertEqual(round(lo_hl_bg.alpha, 3), 1.0)
+        lo_hl_bg_t = (round(lo_hl_bg.red * 255), round(lo_hl_bg.green * 255), round(lo_hl_bg.blue * 255), 1.0)
+        lo_hl_fg_t = (round(lo_hl_fg.red * 255), round(lo_hl_fg.green * 255), round(lo_hl_fg.blue * 255), 1.0)
+        self.assertGreaterEqual(tokens.contrast_ratio(lo_hl_bg_t, lo_hl_fg_t), 4.5)
+        # Real treeview.view:selected keeps Omarchy translucent tinted highlight
+        tv_ctx = Gtk.StyleContext()
+        tv_wp = Gtk.WidgetPath()
+        p_tv = tv_wp.append_type(Gtk.TreeView.__gtype__)
+        tv_wp.iter_set_object_name(p_tv, "treeview")
+        tv_wp.iter_add_class(p_tv, "view")
+        tv_ctx.set_path(tv_wp)
+        tv_ctx.add_provider(provider, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+        tv_ctx.set_state(Gtk.StateFlags.SELECTED)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            tv_bg = tv_ctx.get_background_color(Gtk.StateFlags.SELECTED)
+        self.assertLess(tv_bg.alpha, 0.5)
+
+        # LibreOffice Calc inputbar: scrolledwindow#monoborder matches entry border (normal_border),
+        # scrollbar slider min-height is 0 so bottom border is not clipped in single-line mode,
+        # and button.small-button restores LibreOffice's compact 0-padding/0-border sizing.
+        wp_mono = Gtk.WidgetPath()
+        p_mono = wp_mono.append_type(Gtk.ScrolledWindow.__gtype__)
+        wp_mono.iter_set_object_name(p_mono, "scrolledwindow")
+        wp_mono.iter_set_name(p_mono, "monoborder")
+        wp_mono.iter_add_class(p_mono, "frame")
+        ctx_mono = Gtk.StyleContext()
+        ctx_mono.set_path(wp_mono)
+        ctx_mono.add_provider(provider, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+        ctx_mono.add_provider(lo_provider, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
+        ctx_mono.set_state(Gtk.StateFlags.NORMAL)
+        mono_b = ctx_mono.get_border(Gtk.StateFlags.NORMAL)
+        mono_bc = ctx_mono.get_property("border-top-color", Gtk.StateFlags.NORMAL)
+        self.assertEqual((mono_b.top, mono_b.right, mono_b.bottom, mono_b.left), (1, 1, 1, 1))
+        self.assertGreaterEqual(round(mono_bc.alpha, 2), 0.35)
+
+        wp_small = Gtk.WidgetPath()
+        p_small = wp_small.append_type(Gtk.Button.__gtype__)
+        wp_small.iter_set_object_name(p_small, "button")
+        wp_small.iter_add_class(p_small, "small-button")
+        wp_small.iter_add_class(p_small, "flat")
+        ctx_small = Gtk.StyleContext()
+        ctx_small.set_path(wp_small)
+        ctx_small.add_provider(provider, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+        ctx_small.add_provider(lo_provider, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
+        for st_flag in (Gtk.StateFlags.NORMAL, Gtk.StateFlags.INSENSITIVE):
+            ctx_small.set_state(st_flag)
+            sm_b = ctx_small.get_border(st_flag)
+            sm_p = ctx_small.get_padding(st_flag)
+            self.assertEqual((sm_b.top, sm_b.right, sm_b.bottom, sm_b.left), (0, 0, 0, 0))
+            self.assertEqual((sm_p.top, sm_p.right, sm_p.bottom, sm_p.left), (0, 0, 0, 0))
+
+        # scrolledwindow#monoborder uses opaque field_bg (no double-composited inner halo around sc_input_window)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            mono_bg = ctx_mono.get_background_color(Gtk.StateFlags.NORMAL)
+        self.assertEqual(round(mono_bg.alpha, 3), 1.0)
+
+        # button.small-button.image-button.popup (e.g. Writer hfmenubutton.ui) stays compact,
+        # while StartCenter mbActions (button.image-button.popup without .small-button) aligns to entry_h.
+        wp_hf = Gtk.WidgetPath()
+        p_hf = wp_hf.append_type(Gtk.MenuButton.__gtype__)
+        wp_hf.iter_set_object_name(p_hf, "button")
+        for cls in ("popup", "flat", "image-button", "toggle", "small-button"):
+            wp_hf.iter_add_class(p_hf, cls)
+        ctx_hf = Gtk.StyleContext()
+        ctx_hf.set_path(wp_hf)
+        ctx_hf.add_provider(provider, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+        ctx_hf.add_provider(lo_provider, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
+        ctx_hf.set_state(Gtk.StateFlags.NORMAL)
+        self.assertEqual(ctx_hf.get_property("min-height", Gtk.StateFlags.NORMAL), 0)
+        self.assertEqual(ctx_hf.get_padding(Gtk.StateFlags.NORMAL).top, 0)
+
+        # LibreOffice Sidebar inline toolbars (toolbar.small-button & scrolledwindow viewport toolbar) stay borderless
+        sb_tb1_b, _ = probe_lo([("toolbar", ["horizontal", "small-button"])], Gtk.StateFlags.NORMAL)
+        sb_tb2_b, _ = probe_lo([("scrolledwindow", []), ("viewport", []), ("toolbar", [])], Gtk.StateFlags.NORMAL)
+        self.assertEqual((sb_tb1_b.top, sb_tb1_b.right, sb_tb1_b.bottom, sb_tb1_b.left), (0, 0, 0, 0))
+        self.assertEqual((sb_tb2_b.top, sb_tb2_b.right, sb_tb2_b.bottom, sb_tb2_b.left), (0, 0, 0, 0))
+
+        # Combobox popup treeview must NOT tint the entire popup on :focus (only :selected rows get accent_fill)
+        wp_pop = Gtk.WidgetPath()
+        for gt, nm, wn, clss in [
+            (Gtk.Window.__gtype__, "window", "gtk-combobox-popup-window", []),
+            (Gtk.ScrolledWindow.__gtype__, "scrolledwindow", None, ["frame"]),
+            (Gtk.TreeView.__gtype__, "treeview", None, ["view"]),
+        ]:
+            p = wp_pop.append_type(gt)
+            wp_pop.iter_set_object_name(p, nm)
+            if wn:
+                wp_pop.iter_set_name(p, wn)
+            for c in clss:
+                wp_pop.iter_add_class(p, c)
+        ctx_pop = Gtk.StyleContext()
+        ctx_pop.set_path(wp_pop)
+        ctx_pop.add_provider(provider, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+        ctx_pop.add_provider(lo_provider, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            ctx_pop.set_state(Gtk.StateFlags.NORMAL)
+            pop_norm_bg = ctx_pop.get_background_color(Gtk.StateFlags.NORMAL)
+            ctx_pop.set_state(Gtk.StateFlags.FOCUSED)
+            pop_foc_bg = ctx_pop.get_background_color(Gtk.StateFlags.FOCUSED)
+            ctx_pop.set_state(Gtk.StateFlags.SELECTED)
+            pop_sel_bg = ctx_pop.get_background_color(Gtk.StateFlags.SELECTED)
+        self.assertEqual((round(pop_foc_bg.red, 3), round(pop_foc_bg.alpha, 3)), (round(pop_norm_bg.red, 3), 1.0))
+        self.assertLess(pop_sel_bg.alpha, 0.5)
+
+        # LibreOffice FieldColor (GtkTextView.view normal) is opaque pre-blended normal_fill,
+        # and DarkShadowColor (GtkTextView.view:disabled color) is toned down from bright faint grey.
+        ctx_lo_hl.set_state(Gtk.StateFlags.NORMAL)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            lo_fld_bg = ctx_lo_hl.get_background_color(Gtk.StateFlags.NORMAL)
+        self.assertEqual(round(lo_fld_bg.alpha, 3), 1.0)
+        ctx_lo_hl.set_state(Gtk.StateFlags.INSENSITIVE)
+        lo_dsh = ctx_lo_hl.get_color(Gtk.StateFlags.INSENSITIVE)
+        self.assertLess(round(lo_dsh.red * 255), 110)
+
         # Searchbar and actionbar keep clean hairlines on backdrop without leaking Adwaita border colors
         sb_bar_b, sb_bar_a = probe([("searchbar", []), ("revealer", []), ("box", [])], Gtk.StateFlags.BACKDROP)
         ab_bar_b, ab_bar_a = probe([("actionbar", []), ("revealer", []), ("box", [])], Gtk.StateFlags.BACKDROP)
@@ -726,42 +865,52 @@ class ApplyTests(unittest.TestCase):
         sb_ctx.set_state(Gtk.StateFlags.NORMAL)
         self.assertEqual(sb_ctx.get_property("opacity", Gtk.StateFlags.NORMAL), 1.0)
 
+        # Hovering a checked treeview column header keeps hover highlight (doesn't dim back to chrome_bg)
+        _, hdr_norm_a = probe([("treeview", ["view"]), ("header", []), ("button", [])], Gtk.StateFlags.NORMAL)
+        _, hdr_hov_a = probe([("treeview", ["view"]), ("header", []), ("button", [])], Gtk.StateFlags.PRELIGHT)
+        _, hdr_ch_hov_a = probe(
+            [("treeview", ["view"]), ("header", []), ("button", [])],
+            Gtk.StateFlags.CHECKED | Gtk.StateFlags.PRELIGHT,
+        )
+        self.assertEqual(hdr_ch_hov_a, hdr_hov_a)
+        self.assertNotEqual(hdr_ch_hov_a, hdr_norm_a)
+
     def test_contrast_fg_wcag_and_light_mode_chrome(self) -> None:
         for theme_dir in fixture_themes():
             with theme_env(theme_dir, 0):
-                tk = mod.resolve_state()["tokens"]
+                tk = tokens.resolve_state()["tokens"]
             pal = tk["palette"]
-            fg = mod.parse_hex_rgba(pal["foreground"])
-            bg = mod.parse_hex_rgba(pal["background"])
+            fg = tokens.parse_hex_rgba(pal["foreground"])
+            bg = tokens.parse_hex_rgba(pal["background"])
             for role in ("accent", "urgent", "success", "warning"):
-                fill = mod.parse_hex_rgba(pal[role])
-                chosen = mod.contrast_fg(fill, bg, fg)
+                fill = tokens.parse_hex_rgba(pal[role])
+                chosen = tokens.contrast_fg(fill, bg, fg)
                 self.assertEqual(chosen[3], 1.0, f"{theme_dir.name} {role} fg must be opaque")
                 self.assertGreaterEqual(
-                    mod.contrast_ratio(fill, chosen),
+                    tokens.contrast_ratio(fill, chosen),
                     4.5,
                     f"{theme_dir.name} {role} contrast < 4.5",
                 )
-            derived = mod._derived_chrome_colors(tk)
-            knob_off = mod.parse_hex_rgba(derived["knob_off"])
-            chevron = mod.parse_hex_rgba(derived["chevron"])
+            derived = css._derived_chrome_colors(tk)
+            knob_off = tokens.parse_hex_rgba(derived["knob_off"])
+            chevron = tokens.parse_hex_rgba(derived["chevron"])
             if tk["mode"] == "light":
-                self.assertGreater(mod.relative_luminance(knob_off), mod.relative_luminance(fg), theme_dir.name)
-                self.assertGreater(mod.relative_luminance(chevron), mod.relative_luminance(fg), theme_dir.name)
+                self.assertGreater(tokens.relative_luminance(knob_off), tokens.relative_luminance(fg), theme_dir.name)
+                self.assertGreater(tokens.relative_luminance(chevron), tokens.relative_luminance(fg), theme_dir.name)
             else:
-                self.assertLessEqual(mod.relative_luminance(knob_off), mod.relative_luminance(fg), theme_dir.name)
-                self.assertLessEqual(mod.relative_luminance(chevron), mod.relative_luminance(fg), theme_dir.name)
+                self.assertLessEqual(tokens.relative_luminance(knob_off), tokens.relative_luminance(fg), theme_dir.name)
+                self.assertLessEqual(tokens.relative_luminance(chevron), tokens.relative_luminance(fg), theme_dir.name)
 
         # Translucent background must still yield an opaque contrast foreground.
         translucent_bg = (26, 27, 38, 0.5)
-        self.assertEqual(mod.contrast_fg((122, 162, 247, 1.0), translucent_bg, (169, 177, 214, 1.0))[3], 1.0)
+        self.assertEqual(tokens.contrast_fg((122, 162, 247, 1.0), translucent_bg, (169, 177, 214, 1.0))[3], 1.0)
 
     def test_gtk4_invariants_and_zero_dead_om_vars(self) -> None:
         import re
 
         tokyo = FIXTURES_DIR / "tokyo-night"
         with theme_env(tokyo, 8):
-            css4 = mod.generate_gtk4_css(mod.resolve_state())
+            css4 = css.generate_gtk4_css(tokens.resolve_state())
         self.assertIn(".sidebar-pane:dir(ltr)", css4)
         self.assertIn("-gtk-icon-style: symbolic;", css4)
         self.assertIn("headerbar dropdown > button", css4)
@@ -781,12 +930,10 @@ class ApplyTests(unittest.TestCase):
     def test_zero_dead_template_keys_and_zero_libreoffice_conflicts(self) -> None:
         import re
 
-        import omarchy_gtk.css as css_mod
-
         tokyo = FIXTURES_DIR / "tokyo-night"
         with theme_env(tokyo, 0):
-            st = mod.resolve_state()
-            orig_render = css_mod._render_template
+            st = tokens.resolve_state()
+            orig_render = css._render_template
             unused_report: dict[str, list[str]] = {}
 
             def wrap(name: str):
@@ -801,20 +948,20 @@ class ApplyTests(unittest.TestCase):
 
             try:
                 for label, fn in (
-                    ("gtk4", css_mod.generate_gtk4_css),
-                    ("gtk3", css_mod.generate_gtk3_css),
-                    ("libreoffice", css_mod.generate_libreoffice_css),
-                    ("xdg-portal", css_mod.generate_xdg_portal_css),
+                    ("gtk4", css.generate_gtk4_css),
+                    ("gtk3", css.generate_gtk3_css),
+                    ("libreoffice", css.generate_libreoffice_css),
+                    ("xdg-portal", css.generate_xdg_portal_css),
                 ):
-                    css_mod._render_template = wrap(label)
+                    css._render_template = wrap(label)
                     fn(st)
             finally:
-                css_mod._render_template = orig_render
+                css._render_template = orig_render
 
             self.assertEqual(unused_report, {}, f"Unused CSS template context keys: {unused_report}")
 
-            css3 = css_mod.generate_gtk3_css(st)
-            lo3 = css_mod.generate_libreoffice_css(st)
+            css3 = css.generate_gtk3_css(st)
+            lo3 = css.generate_libreoffice_css(st)
 
         def selectors_of(css_text: str) -> set[str]:
             out: set[str] = set()
@@ -839,14 +986,14 @@ class ApplyTests(unittest.TestCase):
         )
 
     def test_watch_event_filter_and_icon_stamp_fast_path(self) -> None:
-        self.assertTrue(mod._event_relevant("config_omarchy", "shell.toml"))
-        self.assertTrue(mod._event_relevant("config_omarchy", "icons.theme"))
-        self.assertFalse(mod._event_relevant("config_omarchy", "language"))
-        self.assertFalse(mod._event_relevant("config_omarchy", "random-notes.txt"))
-        self.assertTrue(mod._event_relevant("hypr", "looknfeel.conf"))
-        self.assertFalse(mod._event_relevant("hypr", "hyprland.log"))
-        self.assertTrue(mod._event_relevant("current", "theme"))
-        self.assertFalse(mod._event_relevant("current", "wallpaper.jpg"))
+        self.assertTrue(watch._event_relevant("config_omarchy", "shell.toml"))
+        self.assertTrue(watch._event_relevant("config_omarchy", "icons.theme"))
+        self.assertFalse(watch._event_relevant("config_omarchy", "language"))
+        self.assertFalse(watch._event_relevant("config_omarchy", "random-notes.txt"))
+        self.assertTrue(watch._event_relevant("hypr", "looknfeel.conf"))
+        self.assertFalse(watch._event_relevant("hypr", "hyprland.log"))
+        self.assertTrue(watch._event_relevant("current", "theme"))
+        self.assertFalse(watch._event_relevant("current", "wallpaper.jpg"))
 
         if not Path("/usr/share/icons/Papirus-Dark/index.theme").is_file():
             self.skipTest("Papirus-Dark not installed")
@@ -855,13 +1002,13 @@ class ApplyTests(unittest.TestCase):
             os.environ, {"OMARCHY_GTK_ICON_THEME": "Papirus-Dark"}
         ):
             data_home = Path(tmp)
-            st = mod.resolve_state()
-            self.assertTrue(mod.sync_symbolic_folder_icons(st, data_home, uninstall=False))
-            self.assertTrue((data_home / "icons" / mod.ICON_STAMP_NAME).is_file())
+            st = tokens.resolve_state()
+            self.assertTrue(icons.sync_symbolic_folder_icons(st, data_home, uninstall=False))
+            self.assertTrue((data_home / "icons" / icons.ICON_STAMP_NAME).is_file())
             # Second identical run hits the stamp fast path and reports no changes.
-            self.assertFalse(mod.sync_symbolic_folder_icons(st, data_home, uninstall=False))
-            self.assertTrue(mod.sync_symbolic_folder_icons(st, data_home, uninstall=True))
-            self.assertFalse((data_home / "icons" / mod.ICON_STAMP_NAME).exists())
+            self.assertFalse(icons.sync_symbolic_folder_icons(st, data_home, uninstall=False))
+            self.assertTrue(icons.sync_symbolic_folder_icons(st, data_home, uninstall=True))
+            self.assertFalse((data_home / "icons" / icons.ICON_STAMP_NAME).exists())
 
     def test_scaled_font_thick_border_and_translucent_bg(self) -> None:
         import re
@@ -877,9 +1024,9 @@ class ApplyTests(unittest.TestCase):
                 'hover-cursor-border = "accent foreground 45deg"\n'
             )
             with theme_env(tdir, 4, reduce_motion=True):
-                st = mod.resolve_state()
-                css4 = mod.generate_gtk4_css(st)
-                css3 = mod.generate_gtk3_css(st)
+                st = tokens.resolve_state()
+                css4 = css.generate_gtk4_css(st)
+                css3 = css.generate_gtk3_css(st)
             self.assertIn("--view-bg-color: transparent;", css4)
             self.assertIn("border: 2px solid var(--om-normal-border);", css4)
             self.assertIn("border: 2px solid rgba(", css3)
@@ -890,15 +1037,15 @@ class ApplyTests(unittest.TestCase):
             used = set(re.findall(r"var\(--(om-[a-z0-9-]+)\)", css4))
             self.assertEqual(defined - used, set(), f"Dead --om-* vars at R=4 with gradient: {defined - used}")
             with theme_env(tdir, 0, reduce_motion=True):
-                css4_r0 = mod.generate_gtk4_css(mod.resolve_state())
+                css4_r0 = css.generate_gtk4_css(tokens.resolve_state())
             self.assertIn("border-image: linear-gradient(135deg, var(--om-hover-border-0), var(--om-hover-border-1)) 1;", css4_r0)
 
             # Extreme border widths must never emit negative min-width/min-height values
             (tdir / "shell.toml").write_text("[controls]\nnormal-border-width = 20\nnormal-fill-alpha = 0.3\n")
             with theme_env(tdir, 0, reduce_motion=True):
-                st_big = mod.resolve_state()
-                css4_big = mod.generate_gtk4_css(st_big)
-                css3_big = mod.generate_gtk3_css(st_big)
+                st_big = tokens.resolve_state()
+                css4_big = css.generate_gtk4_css(st_big)
+                css3_big = css.generate_gtk3_css(st_big)
             # 0.3 * 255 = 76.5 -> half-up 77 (0x4d), matching JS Math.round()
             self.assertTrue(st_big["tokens"]["controls"]["normal"]["fill"].endswith("4d"))
             self.assertNotIn("min-width: -", css4_big)
@@ -906,10 +1053,215 @@ class ApplyTests(unittest.TestCase):
             self.assertNotIn("min-width: -", css3_big)
             self.assertNotIn("min-height: -", css3_big)
 
+            # Disabled inputs must suppress gradient border-image even at radius=0
+            (tdir / "shell.toml").write_text('[controls]\nnormal-border = "accent foreground 45deg"\n')
+            with theme_env(tdir, 0, reduce_motion=True):
+                st_grad = tokens.resolve_state()
+                css4_grad = css.generate_gtk4_css(st_grad)
+                css3_grad = css.generate_gtk3_css(st_grad)
+            dis3 = next(l for l in css3_grad.splitlines() if l.startswith("entry:disabled, spinbutton:disabled {"))
+            dis4 = next(l for l in css4_grad.splitlines() if l.startswith("entry:disabled, spinbutton:disabled,"))
+            self.assertIn("linear-gradient", css3_grad)
+            self.assertTrue(dis3.endswith("border-image: none; }"), dis3)
+            self.assertTrue(dis4.endswith("border-image: none; filter: none; }"), dis4)
+
+            # Non-finite or invalid numeric env/toml values must fall back safely without crashing
+            (tdir / "shell.toml").write_text(
+                '[font]\nbase-size = nan\ncaption = inf\n[spacing]\nscale = -inf\nmd = nan\n'
+                '[controls]\nnormal-fill-alpha = nan\nnormal-border-width = nan\nnormal-border-width-top = inf\n'
+            )
+            with mock.patch.dict(os.environ, {"OMARCHY_GTK_THEME_DIR": str(tdir), "OMARCHY_GTK_ROUNDING": "notanumber"}):
+                st_bad = tokens.resolve_state()
+            self.assertEqual(st_bad["tokens"]["radius"], 0)
+            self.assertEqual(st_bad["tokens"]["font"]["baseSize"], 12)
+            self.assertEqual(st_bad["tokens"]["spacing"]["scale"], 1.0)
+
+    def test_symlinked_hook_and_symbolic_icon_subdir_filter(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = root / "config"
+            data = root / "data"
+            cli.sync_omarchy_hooks(cfg, uninstall=False)
+            hook = cfg / "omarchy/hooks/theme-set.d/omarchy-gtk-hook"
+            self.assertTrue(hook.is_symlink())
+            env = {k: v for k, v in os.environ.items() if not k.startswith(("OMARCHY_GTK_", "OMARCHY_UI_"))}
+            env.update(
+                {
+                    "XDG_CONFIG_HOME": str(cfg),
+                    "XDG_DATA_HOME": str(data),
+                    "OMARCHY_GTK_THEME_DIR": str(FIXTURES_DIR / "tokyo-night"),
+                    "OMARCHY_GTK_ROUNDING": "0",
+                    "OMARCHY_GTK_SYNC_SETTINGS": "0",
+                }
+            )
+            res = subprocess.run([str(hook)], env=env, capture_output=True, text=True, timeout=10, check=False)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertTrue((cfg / "gtk-4.0/omarchy.css").is_file())
+            self.assertTrue((cfg / "gtk-3.0/omarchy.css").is_file())
+
+            # _theme_icon_subdirs must exclude top-level symbolic/places as well as 16x16/symbolic/places
+            fake_theme = data / "icons/FakeSym"
+            fake_theme.mkdir(parents=True)
+            (fake_theme / "index.theme").write_text(
+                "[Icon Theme]\n"
+                "Directories=16x16/places,symbolic/places,16x16/symbolic/places,16x16/symbolic-up-to-20/devices,symbolic/devices,24x24/devices\n"
+            )
+            with mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(data)}):
+                places, _, devices, _ = icons._theme_icon_subdirs("FakeSym")
+            self.assertEqual(places, ["16x16/places"])
+            self.assertEqual(devices, ["24x24/devices"])
+
+    def test_symlinked_user_config_is_written_through_and_kept(self) -> None:
+        """Dotfile managers symlink gtk.css / settings.ini: the link must survive apply and uninstall."""
+        with tempfile.TemporaryDirectory() as tmp, theme_env(FIXTURES_DIR / "nord", 0), mock.patch.dict(
+            os.environ, {"OMARCHY_GTK_ICON_THEME": "Adwaita"}
+        ):
+            root = Path(tmp)
+            dots = root / "dotfiles"
+            dots.mkdir()
+            (dots / "gtk.css").write_text("/* mine */\n")
+            (dots / "settings.ini").write_text("[Settings]\ngtk-decoration-layout=:\n")
+            gtk3_dir = root / "gtk-3.0"
+            gtk3_dir.mkdir()
+            (gtk3_dir / "gtk.css").symlink_to(dots / "gtk.css")
+            (gtk3_dir / "settings.ini").symlink_to(dots / "settings.ini")
+
+            desktop.apply_state(tokens.resolve_state(), root / "gtk-4.0", gtk3_dir, "test", quiet=True)
+            self.assertTrue((gtk3_dir / "gtk.css").is_symlink())
+            self.assertTrue((gtk3_dir / "settings.ini").is_symlink())
+            self.assertIn('@import url("omarchy.css");', (dots / "gtk.css").read_text())
+            self.assertIn("/* mine */", (dots / "gtk.css").read_text())
+            self.assertIn("gtk-icon-theme-name=Adwaita", (dots / "settings.ini").read_text())
+            # A second run with nothing new must not rewrite anything.
+            self.assertFalse(desktop.update_import_block(gtk3_dir / "gtk.css", '@import url("omarchy.css");\n@import url("omarchy-libreoffice.css");\n@import url("omarchy-xdg-portal.css");', uninstall=False))
+
+            desktop.update_import_block(gtk3_dir / "gtk.css", "", uninstall=True)
+            self.assertTrue((gtk3_dir / "gtk.css").is_symlink())
+            self.assertEqual((dots / "gtk.css").read_text(), "/* mine */\n")
+            # Emptied files keep the link and get an empty target instead of being deleted.
+            (dots / "gtk.css").write_text("")
+            desktop.update_import_block(gtk3_dir / "gtk.css", "x", uninstall=False)
+            desktop.update_import_block(gtk3_dir / "gtk.css", "", uninstall=True)
+            self.assertTrue((gtk3_dir / "gtk.css").is_symlink())
+            self.assertEqual((dots / "gtk.css").read_text(), "")
+
+    def test_icon_overlay_never_touches_files_it_did_not_create(self) -> None:
+        if not Path("/usr/share/icons/Papirus-Dark/index.theme").is_file():
+            self.skipTest("Papirus-Dark not installed")
+        with tempfile.TemporaryDirectory() as tmp, theme_env(FIXTURES_DIR / "nord", 0):
+            data_home = Path(tmp)
+            icons_root = data_home / "icons"
+            # A real, user-installed icon theme (has index.theme) and a hand-made overlay file.
+            user_theme = icons_root / "MyTheme/48x48/places"
+            user_theme.mkdir(parents=True)
+            (icons_root / "MyTheme/index.theme").write_text("[Icon Theme]\nName=MyTheme\nDirectories=48x48/places\n")
+            (user_theme / "folder.svg").write_text("<svg id='mine'/>")
+            (user_theme / "user-home.svg").write_text("<svg id='mine'/>")
+            user_papirus = icons_root / "Papirus/48x48/places"
+            user_papirus.mkdir(parents=True)
+            (icons_root / "Papirus/index.theme").write_text("[Icon Theme]\nName=Papirus\nDirectories=48x48/places\n")
+            (user_papirus / "folder-blue.svg").write_text("<svg id='mine'/>")
+            handmade = icons_root / "Papirus-Dark/48x48/places/my-custom.svg"
+            handmade.parent.mkdir(parents=True)
+            handmade.write_text("<svg id='mine'/>")
+            mine = sorted(str(p) for p in icons_root.rglob("*.svg"))
+
+            for icon_theme in ("Papirus-Dark", "Adwaita", "Papirus-Dark"):
+                with mock.patch.dict(os.environ, {"OMARCHY_GTK_ICON_THEME": icon_theme}):
+                    icons.sync_symbolic_folder_icons(tokens.resolve_state(), data_home)
+                for path in mine:
+                    self.assertEqual(Path(path).read_text(), "<svg id='mine'/>", path)
+            self.assertTrue((icons_root / "Papirus-Dark/48x48/places/folder.svg").is_symlink())
+            self.assertFalse((icons_root / "Adwaita").exists(), "switching back must remove the Adwaita overlay")
+
+            stamp = json.loads((icons_root / icons.ICON_STAMP_NAME).read_text())
+            self.assertEqual(stamp["v"], icons.ICON_STAMP_VERSION)
+            self.assertNotIn("Papirus-Dark/48x48/places/my-custom.svg", stamp["files"])
+            self.assertFalse(any(f.startswith(("MyTheme/", "Papirus/")) for f in stamp["files"]))
+
+            self.assertTrue(icons.sync_symbolic_folder_icons({}, data_home, uninstall=True))
+            self.assertEqual(sorted(str(p) for p in icons_root.rglob("*.svg")), mine)
+
+    def test_icon_overlay_migrates_legacy_stamp_only_in_overlay_dirs(self) -> None:
+        if not Path("/usr/share/icons/Papirus-Dark/index.theme").is_file():
+            self.skipTest("Papirus-Dark not installed")
+        with tempfile.TemporaryDirectory() as tmp, theme_env(FIXTURES_DIR / "nord", 0), mock.patch.dict(
+            os.environ, {"OMARCHY_GTK_ICON_THEME": "Papirus-Dark"}
+        ):
+            icons_root = Path(tmp) / "icons"
+            stale = icons_root / "Adwaita/16x16/places/folder.svg"
+            stale.parent.mkdir(parents=True)
+            stale.write_text("<svg id='old-overlay'/>")
+            real = icons_root / "Real/16x16/places/folder.svg"
+            real.parent.mkdir(parents=True)
+            real.write_text("<svg id='real'/>")
+            (icons_root / "Real/index.theme").write_text("[Icon Theme]\nName=Real\n")
+            (icons_root / icons.ICON_STAMP_NAME).write_text(json.dumps({"v": 4, "iconTheme": "Adwaita"}))
+
+            self.assertTrue(icons.sync_symbolic_folder_icons(tokens.resolve_state(), Path(tmp)))
+            self.assertFalse(stale.exists(), "v4 overlays are cleaned up on migration")
+            self.assertEqual(real.read_text(), "<svg id='real'/>")
+            self.assertEqual(json.loads((icons_root / icons.ICON_STAMP_NAME).read_text())["v"], icons.ICON_STAMP_VERSION)
+
+    def test_gtk_font_points_stay_anchored_when_text_size_grows(self) -> None:
+        """`omarchy display text size` scales pt fonts via text-scaling-factor; font-name must not follow base-size too."""
+        with tempfile.TemporaryDirectory() as tmp:
+            theme = Path(tmp) / "big-text"
+            shutil.copytree(FIXTURES_DIR / "tokyo-night", theme)
+            shell = theme / "shell.toml"
+            shell.write_text(shell.read_text().replace("base-size = 12", "base-size = 16"))
+            with theme_env(theme, 0), mock.patch.dict(os.environ, {"OMARCHY_GTK_FONT_FAMILY": "Test Mono", "OMARCHY_GTK_ICON_THEME": "Adwaita"}):
+                st = tokens.resolve_state()
+            self.assertEqual(st["tokens"]["font"]["body"], 16)
+            self.assertIn("font-size: 16px", css.generate_gtk4_css(st))
+            self.assertEqual(desktop.desktop_settings(st)["gtk-font-name"], "Test Mono 9")
+
+    def test_icon_lookup_honors_xdg_data_dirs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sys_icons = Path(tmp) / "share/icons/OnlyHere"
+            sys_icons.mkdir(parents=True)
+            (sys_icons / "index.theme").write_text("[Icon Theme]\nName=OnlyHere\nDirectories=32x32/places\n")
+            with mock.patch.dict(os.environ, {"XDG_DATA_DIRS": str(Path(tmp) / "share"), "XDG_DATA_HOME": str(Path(tmp) / "home")}):
+                self.assertTrue(icons.icon_theme_installed("OnlyHere"))
+                self.assertEqual(icons._theme_icon_subdirs("OnlyHere")[0], ["32x32/places"])
+
+    def test_hooks_and_watcher_are_mutually_exclusive_and_status_reports_them(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "config"
+            env = {k: v for k, v in os.environ.items() if not k.startswith(("OMARCHY_GTK_", "OMARCHY_UI_"))}
+            env.update(
+                {
+                    "XDG_CONFIG_HOME": str(cfg),
+                    "XDG_DATA_HOME": str(Path(tmp) / "data"),
+                    "OMARCHY_GTK_THEME_DIR": str(FIXTURES_DIR / "nord"),
+                    "OMARCHY_GTK_ROUNDING": "0",
+                    "OMARCHY_GTK_SYNC_SETTINGS": "0",
+                }
+            )
+            run = lambda *a: subprocess.run([sys.executable, str(APPLY_PATH), *a], env=env, capture_output=True, text=True, timeout=30, check=False)
+            hook = cfg / "omarchy/hooks/theme-set.d/omarchy-gtk-hook"
+            unit = cfg / "systemd/user/omarchy-gtk-watch.service"
+
+            self.assertEqual(run("--quiet", "--install-hooks").returncode, 0)
+            self.assertTrue(hook.is_symlink())
+            self.assertEqual(run("--quiet", "--enable-watch").returncode, 0)
+            self.assertTrue(unit.is_file())
+            self.assertFalse(hook.exists() or hook.is_symlink(), "enabling the watcher removes the hooks")
+            self.assertEqual(run("--quiet", "--install-hooks").returncode, 0)
+            self.assertTrue(hook.is_symlink())
+            self.assertFalse(unit.exists(), "installing hooks removes the watcher")
+            self.assertNotEqual(run("--install-hooks", "--enable-watch").returncode, 0)
+
+            status = run("--status")
+            self.assertEqual(status.returncode, 0, status.stderr)
+            self.assertIn("GTK 4 CSS: Generated from scratch by omarchy-gtk-apply for GTK 4: nord", status.stdout)
+            self.assertIn("Hooks:     theme-set.d, font-set.d", status.stdout)
+            self.assertIn("Watcher:   not installed", status.stdout)
+
     def test_style_css_matches_tokyo_night_gtk4_baseline(self) -> None:
         tokyo = FIXTURES_DIR / "tokyo-night"
         with theme_env(tokyo, 0), mock.patch.dict(os.environ, {"OMARCHY_GTK_FONT_FAMILY": "monospace"}):
-            generated = mod.generate_gtk4_css(mod.resolve_state())
+            generated = css.generate_gtk4_css(tokens.resolve_state())
         baseline = (ROOT / "src" / "style.css").read_text(encoding="utf-8")
         self.assertEqual(generated, baseline)
 
@@ -919,21 +1271,21 @@ class ApplyTests(unittest.TestCase):
             expected = json.loads((EXPECTED_DIR / f"{theme_dir.name}.json").read_text())
             for radius in (0, 8):
                 with theme_env(theme_dir, radius, reduce_motion=True):
-                    tokens = mod.resolve_state()["tokens"]
+                    tk = tokens.resolve_state()["tokens"]
                 ref = expected[str(radius)]
                 ctx = f"{theme_dir.name} r={radius}"
                 for key in ("mode", "radius", "palette", "roles"):
-                    self.assertEqual(tokens[key], ref[key], f"{ctx} {key}")
-                for key, value in tokens["font"].items():
+                    self.assertEqual(tk[key], ref[key], f"{ctx} {key}")
+                for key, value in tk["font"].items():
                     if key == "resolvedFamily":  # depends on the machine's fontconfig
                         continue
                     self.assertEqual(value, ref["font"][key], f"{ctx} font.{key}")
-                for key, value in tokens["spacing"].items():
+                for key, value in tk["spacing"].items():
                     self.assertEqual(value, ref["spacing"][key], f"{ctx} spacing.{key}")
                 for name in ("normal", "hover", "focus", "selected", "pressed", "selection"):
-                    self.assertEqual(tokens["controls"][name], ref["controls"][name], f"{ctx} controls.{name}")
+                    self.assertEqual(tk["controls"][name], ref["controls"][name], f"{ctx} controls.{name}")
                 for name in ("popups", "tooltip", "menu"):
-                    for key, value in tokens["surfaces"][name].items():
+                    for key, value in tk["surfaces"][name].items():
                         self.assertEqual(value, ref["surfaces"][name][key], f"{ctx} surfaces.{name}.{key}")
 
 

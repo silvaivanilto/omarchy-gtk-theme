@@ -2,29 +2,37 @@
 {{tb_btn_base}} { background-image: none; background-color: transparent; color: {{fg}}; {{b_none}} border-radius: {{R}}px; box-shadow: none; text-shadow: none; padding: 0 {{s_xs}}px; margin: 0; min-height: {{inner_h}}px; min-width: {{inner_h}}px; }
 {{tb_btn_hover}} { background-image: none; background-color: {{hover_fill}}; border-color: transparent; }
 {{tb_btn_focus}} { background-image: none; background-color: {{focus_fill}}; border-color: transparent; }
-{{tb_btn_checked}}, {{tb_btn_checked_hover}}, {{tb_btn_checked_focus}} { background-image: none; background-color: {{selected_fill}}; border-color: transparent; }
-{{tb_btn_active}}, {{tb_btn_checked_active}} { background-image: none; background-color: {{pressed}}; }
+{{tb_btn_checked}}, {{tb_btn_checked_focus}} { background-image: none; background-color: {{selected_fill}}; color: {{selected_text}}; border-color: transparent; }
+{{tb_btn_checked_hover}}, {{tb_btn_active}}, {{tb_btn_checked_active}} { background-image: none; background-color: {{pressed}}; color: {{selected_text}}; border-color: transparent; }
 {{tb_btn_disabled}} { background-image: none; background-color: transparent; color: {{faint}}; {{b_none}} }
 toolbutton.overflow-button > button { min-width: 0; }
 toolbutton > box > button:not(.toggle):not(:only-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 toolbutton > box > button.toggle:not(:only-child) { padding: 0 {{s_xxs}}px; min-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 toolbutton arrow, toolbutton > box > button.toggle arrow { color: {{fg}}; }
-toolbutton:disabled arrow, toolbutton:disabled label { color: {{faint}}; }
+toolbutton:disabled arrow, toolbutton:disabled label, toolbutton > button:disabled arrow, toolbutton > box > button:disabled arrow, toolbutton > button:disabled label, toolbutton > box > button:disabled label { color: {{faint}}; }
 toolbutton image, toolbutton > button > box > image, toolbutton > button > image { color: {{fg}}; -gtk-icon-effect: none; -gtk-icon-shadow: none; }
-toolbutton:disabled image { color: {{faint}}; -gtk-icon-effect: dim; }
+toolbutton:disabled image, toolbutton > button:disabled image, toolbutton > box > button:disabled image { color: {{faint}}; -gtk-icon-effect: dim; opacity: 0.4; }
+button.image-button.popup:not(.small-button) { padding: {{s_xxs}}px; min-height: {{entry_h}}px; min-width: {{entry_h}}px; }
+toolbar.small-button, scrolledwindow viewport toolbar { background-color: transparent; border: none; padding: 0; }
+notebook.overflow > header.top > tabs > tab:checked { background-image: none; background-color: transparent; border: none; border-image: none; box-shadow: none; padding: 0; margin: 0; opacity: 0; min-height: 0; min-width: 0; }
+scrolledwindow#monoborder, scrolledwindow#monoborder.frame { background-color: {{field_bg}}; {{b_normal}} border-radius: {{R}}px; }
+scrolledwindow#monoborder:hover, scrolledwindow#monoborder.frame:hover { background-color: {{field_bg}}; {{b_hover}} }
+scrolledwindow#monoborder:focus, scrolledwindow#monoborder.frame:focus { background-color: {{field_bg}}; {{b_focus}} }
+scrolledwindow#monoborder scrollbar.vertical slider { min-height: 0; }
+scrolledwindow#monoborder scrollbar.horizontal slider { min-width: 0; }
 toolbar combobox, toolbar box#combobox, toolbar > entry, toolbar spinbutton { min-height: {{inner_h}}px; margin: 0 {{s_xxs}}px; }
 box#combobox, box#combobox.linked { border: none; background: transparent; }
 box#combobox image#arrow, box#combobox button.combo image { color: {{chevron}}; }
 box#combobox button.combo:disabled image { color: {{faint}}; }
-box#combobox > entry { margin: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; box-shadow: none; outline: none; }
+box#combobox > entry:not(:only-child) { margin: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; box-shadow: none; outline: none; }
 toolbar box#combobox > entry { padding: 0 {{s_md}}px; }
 toolbar box#combobox > entry:not(:only-child) + button.combo { padding: 0 {{s_md}}px; }
 box#combobox > entry:hover, box#combobox > entry:focus, box#combobox > entry:disabled { box-shadow: none; outline: none; }
 box#combobox button.combo { background-image: none; background-color: {{normal_fill}}; {{b_normal}} box-shadow: none; outline: none; padding: 0 {{s_controlGap}}px 0 {{s_controlPaddingX}}px; min-height: {{entry_h}}px; }
-box#combobox button.combo:hover { background-image: none; background-color: {{hover_fill}}; border-color: {{hb_col}}; }
-box#combobox button.combo:focus, box#combobox button.combo:checked, box#combobox button.combo:checked:hover, box#combobox button.combo:checked:focus { background-image: none; background-color: {{focus_fill}}; color: {{fg}}; font-weight: normal; border-color: {{fb_col}}; }
-box#combobox button.combo:active, box#combobox button.combo:checked:active { background-image: none; background-color: {{pressed}}; border-color: {{fb_col}}; }
-box#combobox button.combo:disabled { background-image: none; background-color: transparent; color: {{faint}}; border-color: {{track}}; }
+box#combobox button.combo:hover { background-image: none; background-color: {{hover_fill}}; {{b_hover}} }
+box#combobox button.combo:focus, box#combobox button.combo:checked, box#combobox button.combo:checked:hover, box#combobox button.combo:checked:focus { background-image: none; background-color: {{focus_fill}}; color: {{fg}}; font-weight: normal; {{b_focus}} }
+box#combobox button.combo:active, box#combobox button.combo:checked:active { background-image: none; background-color: {{pressed}}; {{b_focus}} }
+box#combobox button.combo:disabled { background-image: none; background-color: transparent; color: {{faint}}; {{b_normal}} border-color: {{track}}; border-image: none; }
 box#combobox.linked:not(.vertical) > button:not(:first-child), box#combobox:not(.vertical) > button:not(:first-child) { margin-left: 0; }
 box#combobox > entry:not(:only-child) + button.combo,
 box#combobox > entry:not(:only-child) + button.combo:hover,
@@ -33,12 +41,17 @@ box#combobox > entry:not(:only-child) + button.combo:checked,
 box#combobox > entry:not(:only-child) + button.combo:checked:hover,
 box#combobox > entry:not(:only-child) + button.combo:checked:focus,
 box#combobox > entry:not(:only-child) + button.combo:active,
-box#combobox > entry:not(:only-child) + button.combo:checked:active { border-color: {{nb_col}}; border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
-box#combobox > entry:not(:only-child) + button.combo:disabled { border-color: {{track}}; border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
-box#combobox > entry:hover + button.combo, box#combobox > entry:hover + button.combo:hover, box#combobox > entry:hover + button.combo:checked, box#combobox > entry:hover + button.combo:checked:hover, box#combobox > entry:hover + button.combo:active { background-color: {{hover_fill}}; border-color: {{hb_col}}; border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
-box#combobox > entry:focus + button.combo, box#combobox > entry:focus + button.combo:hover, box#combobox > entry:focus + button.combo:focus, box#combobox > entry:focus + button.combo:checked, box#combobox > entry:focus + button.combo:checked:hover, box#combobox > entry:focus + button.combo:checked:focus, box#combobox > entry:focus + button.combo:active, box#combobox > entry:focus + button.combo:checked:active { background-color: {{focus_fill}}; border-color: {{fb_col}}; border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+box#combobox > entry:not(:only-child) + button.combo:checked:active { {{b_normal}} border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+box#combobox > entry:not(:only-child) + button.combo:disabled { {{b_normal}} border-color: {{track}}; border-image: none; border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+box#combobox > entry:hover + button.combo, box#combobox > entry:hover + button.combo:hover, box#combobox > entry:hover + button.combo:checked, box#combobox > entry:hover + button.combo:checked:hover, box#combobox > entry:hover + button.combo:active { background-color: {{hover_fill}}; {{b_hover}} border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+box#combobox > entry:focus + button.combo, box#combobox > entry:focus + button.combo:hover, box#combobox > entry:focus + button.combo:focus, box#combobox > entry:focus + button.combo:checked, box#combobox > entry:focus + button.combo:checked:hover, box#combobox > entry:focus + button.combo:checked:focus, box#combobox > entry:focus + button.combo:active, box#combobox > entry:focus + button.combo:checked:active { background-color: {{focus_fill}}; {{b_focus}} border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 window#gtk-combobox-popup-window { background-color: {{popup_bg}}; color: {{popup_fg}}; border: none; border-radius: {{R}}px; padding: 0; }
 window#gtk-combobox-popup-window scrolledwindow { background-color: {{popup_bg}}; color: {{popup_fg}}; {{b_popup_thin}} border-radius: {{R}}px; padding: 0; }
 window#gtk-combobox-popup-window treeview.view { background-color: {{popup_bg}}; color: {{popup_fg}}; border: none; }
-window#gtk-combobox-popup-window treeview.view:hover, window#gtk-combobox-popup-window treeview.view:focus,
-window#gtk-combobox-popup-window treeview.view:selected, window#gtk-combobox-popup-window treeview.view:selected:focus { background-color: {{accent_fill}}; color: {{popup_fg}}; }
+window#gtk-combobox-popup-window treeview.view:hover { background-color: {{hover_fill}}; color: {{popup_fg}}; }
+window#gtk-combobox-popup-window treeview.view:selected, window#gtk-combobox-popup-window treeview.view:selected:focus { background-color: {{accent_fill}}; color: {{popup_fg}}; font-weight: bold; }
+GtkTextView.view { background-color: {{field_bg}}; }
+GtkTextView.view:disabled { background-color: transparent; color: {{dark_shadow}}; }
+GtkTextView.view:selected, GtkTextView.view:focus:selected { background-color: {{accent}}; color: {{accent_fg}}; }
+button.small-button, button.small-button.flat, button.small-button:disabled, button.small-button.flat:disabled, toolbar.small-button button, toolbar.small-button button:disabled, toolbar.small-button toolbutton > button, toolbar.small-button toolbutton > button.flat, toolbar.small-button toolbutton > button:disabled, toolbar.small-button toolbutton > button.flat:disabled, box.small-button button, box.small-button button:disabled, combobox.small-button *.combo, box#combobox.small-button *.combo, box#combobox.small-button > entry:not(:only-child) + button.combo, entry.small-button, spinbutton.small-button, spinbutton.small-button entry, spinbutton.small-button button { padding: 0; margin: 0; border-width: 0; min-height: 0; min-width: 0; }
+combobox.novertpad *.combo, box#combobox.novertpad *.combo, box#combobox.novertpad > entry:not(:only-child) + button.combo { padding-top: 0; padding-bottom: 0; }

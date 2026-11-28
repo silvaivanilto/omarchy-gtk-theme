@@ -4,7 +4,7 @@ headerbar entry { padding: 0 {{s_md}}px; }
 headerbar entry + label, headerbar label + entry { margin-left: {{s_md}}px; }
 entry:hover, spinbutton:hover { background-color: {{hover_fill}}; {{b_hover}} }
 entry:focus, spinbutton:focus { background-color: {{focus_fill}}; {{b_focus}} }
-entry:disabled, spinbutton:disabled { color: {{faint}}; background-color: transparent; {{b_normal}} border-color: {{track}}; }
+entry:disabled, spinbutton:disabled { color: {{faint}}; background-color: transparent; {{b_normal}} border-color: {{track}}; border-image: none; }
 entry placeholder, spinbutton placeholder, textview placeholder { color: {{faint}}; opacity: 1; }
 entry > image { color: {{dim}}; }
 entry button, entry button:checked, entry button:disabled { border: none; border-image: none; background-image: none; background-color: transparent; min-height: 0; padding: 0 {{s_xs}}px; }
@@ -26,12 +26,12 @@ menubutton:disabled arrow, combobox button.combo:disabled arrow { color: {{faint
 combobox button.combo, headerbar combobox button.combo { background-color: {{normal_fill}}; {{b_normal}} padding: 0 {{s_controlGap}}px 0 {{s_controlPaddingX}}px; min-height: {{entry_h}}px; }
 combobox button.combo:hover, headerbar combobox button.combo:hover { background-color: {{hover_fill}}; {{b_hover}} }
 combobox button.combo:focus, headerbar combobox button.combo:focus, combobox button.combo:checked, headerbar combobox button.combo:checked, combobox button.combo:checked:hover, headerbar combobox button.combo:checked:hover, combobox button.combo:checked:focus, headerbar combobox button.combo:checked:focus { background-color: {{focus_fill}}; color: {{fg}}; font-weight: normal; {{b_focus}} }
-combobox button.combo:disabled, headerbar combobox button.combo:disabled { background-image: none; background-color: transparent; color: {{faint}}; {{b_normal}} border-color: {{track}}; }
+combobox button.combo:disabled, headerbar combobox button.combo:disabled { background-image: none; background-color: transparent; color: {{faint}}; {{b_normal}} border-color: {{track}}; border-image: none; }
 combobox > box.linked:not(.vertical) > button:not(:first-child), combobox > .linked:not(.vertical) > button:not(:first-child) { margin-left: 0; }
 combobox > box.linked > entry:not(:only-child), combobox > .linked > entry:not(:only-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 combobox > box.linked > entry + button.combo, combobox > box.linked > entry + button.combo:hover, combobox > box.linked > entry + button.combo:focus, combobox > box.linked > entry + button.combo:checked, combobox > box.linked > entry + button.combo:checked:hover, combobox > box.linked > entry + button.combo:checked:focus, combobox > box.linked > entry + button.combo:active, combobox > box.linked > entry + button.combo:checked:active,
 combobox > .linked > entry + button.combo, combobox > .linked > entry + button.combo:hover, combobox > .linked > entry + button.combo:focus, combobox > .linked > entry + button.combo:checked, combobox > .linked > entry + button.combo:checked:hover, combobox > .linked > entry + button.combo:checked:focus, combobox > .linked > entry + button.combo:active, combobox > .linked > entry + button.combo:checked:active { {{b_normal}} border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
-combobox > box.linked > entry + button.combo:disabled, combobox > .linked > entry + button.combo:disabled { {{b_normal}} border-color: {{track}}; border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+combobox > box.linked > entry + button.combo:disabled, combobox > .linked > entry + button.combo:disabled { {{b_normal}} border-color: {{track}}; border-image: none; border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 combobox > box.linked > entry:hover + button.combo, combobox > box.linked > entry:hover + button.combo:hover, combobox > box.linked > entry:hover + button.combo:checked, combobox > box.linked > entry:hover + button.combo:checked:hover, combobox > box.linked > entry:hover + button.combo:active,
 combobox > .linked > entry:hover + button.combo, combobox > .linked > entry:hover + button.combo:hover, combobox > .linked > entry:hover + button.combo:checked, combobox > .linked > entry:hover + button.combo:checked:hover, combobox > .linked > entry:hover + button.combo:active { background-color: {{hover_fill}}; {{b_hover}} border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 combobox > box.linked > entry:focus + button.combo, combobox > box.linked > entry:focus + button.combo:hover, combobox > box.linked > entry:focus + button.combo:focus, combobox > box.linked > entry:focus + button.combo:checked, combobox > box.linked > entry:focus + button.combo:checked:hover, combobox > box.linked > entry:focus + button.combo:checked:focus, combobox > box.linked > entry:focus + button.combo:active, combobox > box.linked > entry:focus + button.combo:checked:active,
@@ -42,7 +42,7 @@ textview border { background-color: {{chrome_bg}}; color: {{dim}}; }
 textview.view, textview.view:backdrop { background-color: {{normal_fill}}; {{b_normal}} border-radius: {{R}}px; padding: {{s_controlPaddingY}}px {{s_controlPaddingX}}px; }
 textview.view:hover { background-color: {{hover_fill}}; {{b_hover}} }
 textview.view:focus { background-color: {{focus_fill}}; {{b_focus}} }
-textview.view:disabled { background-color: transparent; color: {{faint}}; {{b_normal}} border-color: {{track}}; }
+textview.view:disabled { background-color: transparent; color: {{faint}}; {{b_normal}} border-color: {{track}}; border-image: none; }
 frame textview.view, frame textview.view:hover, frame textview.view:focus, frame textview.view:backdrop, frame textview.view:disabled,
 list.boxed-list textview.view, list.boxed-list textview.view:hover, list.boxed-list textview.view:focus, list.boxed-list textview.view:backdrop, list.boxed-list textview.view:disabled,
 .card textview.view, .card textview.view:hover, .card textview.view:focus, .card textview.view:backdrop, .card textview.view:disabled { border: none; border-image: none; border-radius: 0; }

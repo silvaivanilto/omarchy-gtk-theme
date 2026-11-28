@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import signal
 import sys
 from pathlib import Path
 
@@ -97,7 +98,11 @@ def watch_loop(gtk4_dir: Path, gtk3_dir: Path, quiet: bool) -> int:
             # Avoid overwriting desktop CSS with fallback defaults mid-switch while `current/theme` is being swapped.
             if not pinned and not (state_home / "omarchy/current/theme/colors.toml").is_file():
                 return GLib.SOURCE_REMOVE
-            apply_state(resolve_state(), gtk4_dir, gtk3_dir, "live", quiet)
+            try:
+                apply_state(resolve_state(), gtk4_dir, gtk3_dir, "live", quiet)
+            except Exception as exc:
+                if not quiet:
+                    print(f"omarchy-gtk-apply: reload failed: {exc}", file=sys.stderr)
             return GLib.SOURCE_REMOVE
 
         coalesce_id[0] = GLib.timeout_add(150, on_fire)
@@ -185,12 +190,22 @@ def watch_loop(gtk4_dir: Path, gtk3_dir: Path, quiet: bool) -> int:
     # Apply after monitors are armed so no change falls in between startup and watching.
     apply_state(resolve_state(), gtk4_dir, gtk3_dir, "live", quiet, always_log=True)
 
+    sigterm_id: list[int] = [0]
+
+    def _on_sigterm() -> bool:
+        sigterm_id[0] = 0
+        loop.quit()
+        return GLib.SOURCE_REMOVE
+
+    sigterm_id[0] = GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, _on_sigterm)
     try:
         loop.run()
     except KeyboardInterrupt:
         pass
     finally:
         stopping[0] = True
+        if sigterm_id[0]:
+            GLib.source_remove(sigterm_id[0])
         if coalesce_id[0]:
             GLib.source_remove(coalesce_id[0])
         if sock_state["retry_id"]:

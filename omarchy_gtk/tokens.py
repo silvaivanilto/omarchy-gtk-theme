@@ -39,6 +39,16 @@ def _round_half_up(x: float) -> int:
     return int(math.floor(x + 0.5)) if x >= 0 else -int(math.floor(-x + 0.5))
 
 
+def _parse_finite_float(raw: str | None, fallback: float) -> float:
+    if raw is None:
+        return fallback
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return fallback
+    return val if math.isfinite(val) else fallback
+
+
 def _parse_color_token(raw: str | None) -> RGBA | None:
     if not raw:
         return None
@@ -412,10 +422,10 @@ def _parse_width_list(raw: str | None, fb: list[int]) -> list[int]:
     parts = raw.replace(",", " ").split()
     nums: list[int] = []
     for p in parts:
-        try:
-            nums.append(max(0, _round_half_up(float(p))))
-        except ValueError:
+        val = _parse_finite_float(p, float("nan"))
+        if not math.isfinite(val):
             return list(fb)
+        nums.append(max(0, _round_half_up(val)))
     if len(nums) == 1:
         return [nums[0]] * 4
     if len(nums) == 2:
@@ -462,9 +472,9 @@ def resolve_state() -> dict:
 
     r_env = _env_opt("ROUNDING")
     radius = (
-        max(0, _round_half_up(float(r_env)))
+        max(0, _round_half_up(_parse_finite_float(r_env, 0.0)))
         if r_env is not None
-        else (0 if pinned else max(0, _round_half_up(float(read_hypr_option("decoration:rounding", 0)))))
+        else (0 if pinned else max(0, _round_half_up(_parse_finite_float(str(read_hypr_option("decoration:rounding", 0)), 0.0))))
     )
     rm_env = _env_opt("REDUCE_MOTION")
     reduce_motion = (
@@ -472,14 +482,8 @@ def resolve_state() -> dict:
         if rm_env is not None
         else (False if pinned else (read_hypr_option("animations:enabled", 1) == 0))
     )
-    try:
-        base_size = max(1, _round_half_up(float(shell.get("font.base-size", "12"))))
-    except ValueError:
-        base_size = 12
-    try:
-        sc = max(0.0, float(shell.get("spacing.scale", "1")))
-    except ValueError:
-        sc = 1.0
+    base_size = max(1, _round_half_up(_parse_finite_float(shell.get("font.base-size"), 12.0)))
+    sc = max(0.0, _parse_finite_float(shell.get("spacing.scale"), 1.0))
     scale_with_font = shell.get("spacing.scale-with-font", "true").lower() not in ("false", "0", "no", "off")
     eff_scale = sc * (base_size / 12.0 if scale_with_font else 1.0)
     sp_scaled = lambda px: 0 if px <= 0 else max(1, _round_half_up(px * eff_scale))
@@ -487,19 +491,17 @@ def resolve_state() -> dict:
     def sp_tok(key: str, base_px: int) -> int:
         raw = shell.get(f"spacing.{key}")
         if raw is not None:
-            try:
-                return max(0, _round_half_up(float(raw)))
-            except ValueError:
-                pass
+            val = _parse_finite_float(raw, float("nan"))
+            if math.isfinite(val):
+                return max(0, _round_half_up(val))
         return sp_scaled(base_px)
 
     def fp_tok(key: str, mult: float) -> int:
         raw = shell.get(f"font.{key}")
         if raw is not None:
-            try:
-                return max(1, _round_half_up(float(raw)))
-            except ValueError:
-                pass
+            val = _parse_finite_float(raw, float("nan"))
+            if math.isfinite(val):
+                return max(1, _round_half_up(val))
         return max(1, _round_half_up(base_size * mult))
 
     roles_map = {
@@ -533,10 +535,7 @@ def resolve_state() -> dict:
         raw = shell_get(section, key)
         if not raw:
             return fb
-        try:
-            return clamp(float(raw), 0.0, 1.0)
-        except ValueError:
-            return fb
+        return clamp(_parse_finite_float(raw, fb), 0.0, 1.0)
 
     def _first_color_token(raw: str) -> str:
         s = raw.strip()
@@ -617,10 +616,9 @@ def resolve_state() -> dict:
         for idx, side in enumerate(("top", "right", "bottom", "left")):
             sval = shell_get(section, f"{prefix}-{side}")
             if sval:
-                try:
-                    w[idx] = max(0, _round_half_up(float(sval)))
-                except ValueError:
-                    pass
+                val = _parse_finite_float(sval, float("nan"))
+                if math.isfinite(val):
+                    w[idx] = max(0, _round_half_up(val))
         return w
 
     def state_color(key: str, fb: RGBA) -> RGBA:

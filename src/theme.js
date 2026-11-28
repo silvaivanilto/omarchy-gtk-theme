@@ -1143,7 +1143,11 @@ export function buildColorsCss(state) {
         `  --om-selected-fill: ${rgbaCss(parseColor(ctrl.selected.fill))};`,
         ...(borderIsNone(ctrl.selected.border)
             ? []
-            : borderVars('om-selected-border', ctrl.selected.border, allowGrad)),
+            : borderVars(
+                  'om-selected-border',
+                  ctrl.selected.border,
+                  allowGrad
+              )),
         `  --om-selected-text: ${rgbaCss(parseColor(ctrl.selected.text))};`,
         `  --om-pressed: ${rgbaCss(parseColor(ctrl.pressed.fill))};`,
         `  --om-selection: ${rgbaCss(parseColor(ctrl.selection.fill))};`,
@@ -1358,8 +1362,7 @@ export function buildStructureCss(state) {
         ? 'var(--om-normal-border)'
         : 'var(--om-selected-border)';
 
-    const fontStack =
-        fam === 'monospace' ? 'monospace' : `"${fam}", monospace`;
+    const fontStack = fam === 'monospace' ? 'monospace' : `"${fam}", monospace`;
     const ctx = {
         R,
         r,
@@ -1385,7 +1388,10 @@ export function buildStructureCss(state) {
         s_meterThickness: s.meterThickness,
         s_scrollbarThickness: s.scrollbarThickness,
         header_min_h: Math.max(48, s.controlHeight + 2 * s.sm),
-        win_ctrl_size: Math.max(0, s.controlHeight - 2 * Math.round(reserve[0])),
+        win_ctrl_size: Math.max(
+            0,
+            s.controlHeight - 2 * Math.round(reserve[0])
+        ),
         spin_btn_size: Math.max(0, s.controlHeight - 2 * nb - 2),
         btn_min_h: btnMinH,
         btn_min_w: btnMinW,
@@ -1769,7 +1775,6 @@ class ThemeController {
     _applyState(state, source, animate) {
         const serialized = JSON.stringify({
             theme: state.theme || '',
-            iconTheme: state.iconTheme || '',
             language: state.language || '',
             tokens: state.tokens,
         });
@@ -1892,13 +1897,17 @@ class ThemeController {
             this._themeDirMonitor.cancel();
             this._themeDirMonitor = null;
         }
+        if (envOpt('THEME_DIR')) return;
         const home = GLib.get_home_dir();
         const stateHome =
             GLib.getenv('XDG_STATE_HOME') ||
             GLib.build_filenamev([home, '.local', 'state']);
-        const themeDir =
-            envOpt('THEME_DIR') ||
-            GLib.build_filenamev([stateHome, 'omarchy', 'current', 'theme']);
+        const themeDir = GLib.build_filenamev([
+            stateHome,
+            'omarchy',
+            'current',
+            'theme',
+        ]);
         if (!GLib.file_test(themeDir, GLib.FileTest.IS_DIR)) return;
         try {
             this._themeDirMonitor = Gio.File.new_for_path(
@@ -1922,10 +1931,10 @@ class ThemeController {
             GLib.getenv('XDG_CONFIG_HOME') ||
             GLib.build_filenamev([home, '.config']);
         const relevantNames = {
-            pinned: new Set(['colors.toml', 'shell.toml', 'icons.theme']),
+            pinned: new Set(['colors.toml', 'shell.toml']),
             current: new Set(['theme', 'theme.name']),
-            theme: new Set(['colors.toml', 'shell.toml', 'icons.theme']),
-            config_omarchy: new Set(['shell.toml', 'icons.theme', 'language']),
+            theme: new Set(['colors.toml', 'shell.toml']),
+            config_omarchy: new Set(['shell.toml', 'language']),
         };
         const isEventRelevant = (kind, gfile, other) => {
             const names = [gfile, other]

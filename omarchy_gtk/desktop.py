@@ -10,7 +10,6 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -20,63 +19,27 @@ from omarchy_gtk.css import (
     generate_libreoffice_css,
     generate_xdg_portal_css,
 )
-from omarchy_gtk.icons import DEFAULT_ICON_THEME, icon_theme_installed, sync_symbolic_folder_icons
-from omarchy_gtk.tokens import _env_opt, _round_half_up, _xdg_dir
+from omarchy_gtk.fsutil import remove_config_file, write_if_changed
+from omarchy_gtk.icons import active_icon_theme, sync_symbolic_folder_icons
+from omarchy_gtk.tokens import _round_half_up, _xdg_dir
 
 MARK_BEGIN = "/* omarchy-gtk-theme begin */"
 MARK_END = "/* omarchy-gtk-theme end */"
 SETTINGS_KEYS = ("gtk-font-name", "gtk-icon-theme-name", "gtk-application-prefer-dark-theme")
 
 
-def write_if_changed(path: Path, content: str) -> bool:
-    """Atomically write `content` to `path` only if it differs from the current file."""
-    if path.is_symlink():
-        path.unlink()
-    elif path.is_file():
-        try:
-            if path.read_text(encoding="utf-8", errors="replace") == content:
-                return False
-        except OSError:
-            pass
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path: str | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=str(path.parent),
-            prefix=f".{path.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as fh:
-            fh.write(content)
-            tmp_path = fh.name
-        os.chmod(tmp_path, 0o644)
-        os.replace(tmp_path, path)
-        tmp_path = None
-    finally:
-        if tmp_path is not None:
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
-    return True
-
-
-def update_import_block(gtk_css: Path, import_line: str, uninstall: bool) -> None:
+def update_import_block(gtk_css: Path, import_line: str, uninstall: bool) -> bool:
     gtk_css.parent.mkdir(parents=True, exist_ok=True)
     text = gtk_css.read_text(encoding="utf-8", errors="replace") if gtk_css.is_file() else ""
     pattern = re.compile(rf"\n?{re.escape(MARK_BEGIN)}.*?{re.escape(MARK_END)}\n?", re.S)
     cleaned = pattern.sub("\n", text).strip()
     if uninstall:
         if cleaned:
-            write_if_changed(gtk_css, cleaned + "\n")
-        elif gtk_css.is_file():
-            gtk_css.unlink()
-        return
+            return write_if_changed(gtk_css, cleaned + "\n")
+        return remove_config_file(gtk_css)
     block = f"{MARK_BEGIN}\n{import_line}\n{MARK_END}"
     out = f"{block}\n\n{cleaned}\n" if cleaned else f"{block}\n"
-    write_if_changed(gtk_css, out)
+    return write_if_changed(gtk_css, out)
 
 
 def _systemctl_user(*args: str, timeout: float = 5.0) -> int:
@@ -101,31 +64,24 @@ def restart_portal_gtk_if_active() -> None:
 
 
 def desktop_settings(state: dict) -> dict[str, str]:
-    """GTK settings derived from the resolved Omarchy state: font, icon theme and color scheme."""
+    """GTK settings derived from the resolved Omarchy state: font, icon theme and color scheme.
+
+    The font point size is anchored at the default 12px text size (12px body -> 9pt), like the
+    terminals. `omarchy display text size` scales GTK's pt fonts through GNOME's
+    `text-scaling-factor` (quantized from this very `font-name`), so following `base-size`
+    here as well would scale the interface font twice. The CSS uses px, which GTK does not
+    scale, so the CSS follows `base-size` directly.
+    """
     tk = state["tokens"]
-    is_dark = tk["mode"] != "light"
-    family = tk["font"].get("resolvedFamily") or "monospace"
-    points = max(1, _round_half_up(float(tk["font"].get("body", 12)) * 0.75))
-    icons = state.get("iconTheme") or DEFAULT_ICON_THEME
-    if not _env_opt("ICON_THEME"):
-        if icons in ("Papirus", "Papirus-Dark", "Papirus-Light"):
-            cand = "Papirus-Dark" if is_dark else "Papirus-Light"
-            icons = cand if icon_theme_installed(cand) else "Papirus"
-        elif is_dark and not icons.endswith("-dark") and icon_theme_installed(f"{icons}-dark"):
-            icons = f"{icons}-dark"
-        elif not is_dark and icons.endswith("-dark") and icon_theme_installed(icons[:-5]):
-            icons = icons[:-5]
-    if not icon_theme_installed(icons):
-        for fallback in ("Papirus-Dark" if is_dark else "Papirus-Light", "Papirus", "Adwaita"):
-            if icon_theme_installed(fallback):
-                icons = fallback
-                break
-        else:
-            icons = "Adwaita"
+    font = tk["font"]
+    family = font.get("resolvedFamily") or "monospace"
+    base_size = max(1, int(font.get("baseSize", 12)))
+    body_at_default = float(font.get("body", 12)) * 12.0 / base_size
+    points = max(1, _round_half_up(body_at_default * 0.75))
     return {
         "gtk-font-name": f"{family} {points}",
-        "gtk-icon-theme-name": icons,
-        "gtk-application-prefer-dark-theme": "1" if is_dark else "0",
+        "gtk-icon-theme-name": active_icon_theme(state),
+        "gtk-application-prefer-dark-theme": "0" if tk["mode"] == "light" else "1",
     }
 
 
@@ -150,10 +106,9 @@ def sync_gtk_settings_ini(config_dir: Path, values: dict[str, str] | None) -> bo
         else:
             parser.set("Settings", key, values[key])
     if values is None and not parser.options("Settings"):
-        if path.is_file():
-            path.unlink()
-            return True
-        return False
+        if parser.sections() == ["Settings"]:
+            return remove_config_file(path)
+        parser.remove_section("Settings")
     buf = io.StringIO()
     parser.write(buf, space_around_delimiters=False)
     return write_if_changed(path, buf.getvalue())
@@ -169,10 +124,24 @@ def sync_gsettings(values: dict[str, str]) -> None:
         "color-scheme": "prefer-dark" if values["gtk-application-prefer-dark-theme"] == "1" else "prefer-light",
     }
     for key, value in wanted.items():
-        cur = subprocess.run(["gsettings", "get", "org.gnome.desktop.interface", key], capture_output=True, text=True, check=False)
-        if cur.returncode == 0 and cur.stdout.strip().strip("'") == value:
-            continue
-        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", key, value], capture_output=True, check=False)
+        try:
+            cur = subprocess.run(
+                ["gsettings", "get", "org.gnome.desktop.interface", key],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            if cur.returncode == 0 and cur.stdout.strip().strip("'") == value:
+                continue
+            subprocess.run(
+                ["gsettings", "set", "org.gnome.desktop.interface", key, value],
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return
 
 
 @contextlib.contextmanager
@@ -216,11 +185,14 @@ def apply_state(
         c3 = write_if_changed(gtk3_dir / "omarchy.css", generate_gtk3_css(state))
         c3 = write_if_changed(gtk3_dir / "omarchy-libreoffice.css", generate_libreoffice_css(state)) or c3
         c3 = write_if_changed(gtk3_dir / "omarchy-xdg-portal.css", generate_xdg_portal_css(state)) or c3
-        update_import_block(gtk4_dir / "gtk.css", '@import url("omarchy.css");', uninstall=False)
-        update_import_block(
-            gtk3_dir / "gtk.css",
-            '@import url("omarchy.css");\n@import url("omarchy-libreoffice.css");\n@import url("omarchy-xdg-portal.css");',
-            uninstall=False,
+        c4 = update_import_block(gtk4_dir / "gtk.css", '@import url("omarchy.css");', uninstall=False) or c4
+        c3 = (
+            update_import_block(
+                gtk3_dir / "gtk.css",
+                '@import url("omarchy.css");\n@import url("omarchy-libreoffice.css");\n@import url("omarchy-xdg-portal.css");',
+                uninstall=False,
+            )
+            or c3
         )
         if sync_settings:
             values = desktop_settings(state)

@@ -14,7 +14,7 @@ independente e resolve os tokens por conta própria (`colors.toml`, `shell.toml`
 - Fontes: `current/theme/colors.toml`, `current/theme/shell.toml`, `~/.config/omarchy/shell.toml` (usuário vence),
   Hyprland (`decoration:rounding` -> `radius`, `general:gaps_out`, `animations:enabled` -> `reduceMotion`), fontconfig `monospace`,
   `icons.theme`.
-- Há dois resolvedores equivalentes: `resolve_state()` em `omarchy_gtk/tokens.py` (reexportado por `bin/omarchy-gtk-apply`) e `resolveFallbackState()` em `src/theme.js`.
+- Há dois resolvedores equivalentes: `resolve_state()` em `omarchy_gtk/tokens.py` e `resolveFallbackState()` em `src/theme.js`.
   Ambos são validados contra `tests/fixtures/expected/*.json`.
 - Estados (`[controls]`): prioridade **pressed > focus > hover-cursor > selected > normal**. Preenchimentos: normal 0.04,
   hover 0.08, selected 0.18, pressed 0.22, selection 0.35; bordas: normal 0.4, hover 0.25, selected largura 0, focus espelha hover.
@@ -23,7 +23,7 @@ independente e resolve os tokens por conta própria (`colors.toml`, `shell.toml`
 - Raio: `radius` do Hyprland (padrão 0). Partes pequenas `min(4, radius)`; switches/knobs são os únicos redondos, e switches só
   viram pílula se `radius > 0`.
 - Overrides: `OMARCHY_GTK_THEME_DIR`, `OMARCHY_GTK_ROUNDING`, `OMARCHY_GTK_REDUCE_MOTION`, `OMARCHY_GTK_FONT_FAMILY`, `OMARCHY_GTK_ICON_THEME` (aceita `OMARCHY_UI_*` como fallback).
-- `bin/omarchy-gtk-apply`: também expõe `--dump-tokens` (JSON dos tokens resolvidos) e `--sync-baseline` (regenera `src/style.css`), usa escrita atômica + `flock`, filtra eventos irrelevantes no watcher, reconecta ao `.socket2.sock` do Hyprland a cada 2 s, prefere ícones simbólicos do Papirus (`-gtk-icon-style: symbolic` no GTK 3/4 + Papirus symbolic antes do Adwaita em `omarchy_gtk/icons.py`), e sincroniza pastas/drives Papirus com fast-path por carimbo `.omarchy-gtk-icons.json`.
+- `bin/omarchy-gtk-apply`: também expõe `--dump-tokens` (JSON dos tokens resolvidos) e `--sync-baseline` (regenera `src/style.css`), usa escrita atômica + `flock`, filtra eventos irrelevantes no watcher, reconecta ao `.socket2.sock` do Hyprland a cada 2 s, prefere ícones simbólicos do Papirus (`-gtk-icon-style: symbolic` no GTK 3/4 + Papirus symbolic antes do Adwaita em `omarchy_gtk/icons.py`), e sincroniza pastas/drives Papirus com fast-path por carimbo `.omarchy-gtk-icons.json`. O carimbo (v5) guarda o manifesto de todos os arquivos do overlay: só esses são substituídos ou removidos, e temas de ícones com `index.theme` em `~/.local/share/icons` nunca são tocados. Escritas em `gtk.css`/`settings.ini` seguem symlinks (`omarchy_gtk/fsutil.py`). `gtk-font-name` fica ancorado em 12px → 9pt (o `text-scaling-factor` do Omarchy escala o resto). `--install-hooks` e `--enable-watch` são mutuamente exclusivos; `--status` mostra o que está instalado.
 
 ## 3. Filosofia visual (ordem em que agentes mais erram)
 
@@ -36,15 +36,15 @@ independente e resolve os tokens por conta própria (`colors.toml`, `shell.toml`
 
 - Nunca hardcode de cor, raio, fonte, tamanho ou duração que um token cubra.
 - Padrão visual (alinhado ao Folio / Omarchy UI):
-  - Botões (`normal`, `hover`, `focus`, `checked`, `suggested-action`): sem borda (`border-color: transparent`), apenas preenchimento; `:disabled` usa `border-color: track` (`flat:disabled` sem borda) e `--disabled-opacity: 100%` no GTK 4 para evitar duplo escurecimento do Adwaita. Botões de diálogo usam `f_body` e `radius` normal.
-  - Divisórias estruturais e contêineres (`headerbar`, `actionbar`, `searchbar`, `paned > separator`, `.sidebar-pane`, `placessidebar`, `frame`, `.card`, `list.boxed-list`): `1px solid track`.
-  - Seleção e indicadores ativos: listas/treeviews/calendário usam `accent_fill` + texto `accent`; sidebars (`.navigation-sidebar`, `placessidebar`, `stacksidebar`) usam `accent_fill` + texto `fg` com margem horizontal; switches e caixas de check/radio seguem foreground glass neutro (`selected_fill`/`selected_text`, com acento apenas no glifo do check/radio); abas ativas usam `linear-gradient` (nunca `box-shadow: inset`, que entorta em U com `radius > 0`).
-  - Inputs (`entry`, `spinbutton`, `combobox`/`dropdown`, `textview`): bordados em repouso (`b_normal` -> `b_hover` -> `b_focus`); `row.entry` (`Adw.EntryRow`) fica limpo dentro da `boxed-list` sem borda dupla.
-  - Superfícies flutuantes (`popover`, `menu`, `tooltip`, `dialog.alert > sheet`): borda externa de 1px (`b_popup_thin`, `b_tip`, `b_dialog`); menus seguem o leve respiro do Folio (`padding: s_sm 0` no contêiner + `margin: 0 s_sm` nos itens, separadores de borda a borda e `popover.menu > stack > box { padding: 0; margin: -10px; }` no GTK 3); `bottom-sheet > sheet` só no topo; janelas top-level (`messagedialog.csd`, `window.messagedialog`) ficam sem borda interna (enquadradas pelo Hyprland), com `messagedialog .titlebar` opaco em `bg` para evitar faixa transparente no topo; `.inline-toolbar` usa `chrome_bg` + hairline completa e `separator` transparente. Apenas `.suggested-action` recebe fundo `accent` (não `.default`).
+    - Botões (`normal`, `hover`, `focus`, `checked`, `suggested-action`): sem borda (`border-color: transparent`), apenas preenchimento; `:disabled` usa `border-color: track` (`flat:disabled` sem borda) e `--disabled-opacity: 100%` no GTK 4 para evitar duplo escurecimento do Adwaita. Botões de diálogo usam `f_body` e `radius` normal.
+    - Divisórias estruturais e contêineres (`headerbar`, `actionbar`, `searchbar`, `paned > separator`, `.sidebar-pane`, `placessidebar`, `frame`, `.card`, `list.boxed-list`): `1px solid track`.
+    - Seleção e indicadores ativos: listas/treeviews/calendário usam `accent_fill` + texto `accent`; sidebars (`.navigation-sidebar`, `placessidebar`, `stacksidebar`) usam `accent_fill` + texto `fg` com margem horizontal; switches e caixas de check/radio seguem foreground glass neutro (`selected_fill`/`selected_text`, com acento apenas no glifo do check/radio); abas ativas usam `linear-gradient` (nunca `box-shadow: inset`, que entorta em U com `radius > 0`).
+    - Inputs (`entry`, `spinbutton`, `combobox`/`dropdown`, `textview`): bordados em repouso (`b_normal` -> `b_hover` -> `b_focus`); `row.entry` (`Adw.EntryRow`) fica limpo dentro da `boxed-list` sem borda dupla.
+    - Superfícies flutuantes (`popover`, `menu`, `tooltip`, `dialog.alert > sheet`): borda externa de 1px (`b_popup_thin`, `b_tip`, `b_dialog`); menus seguem o leve respiro do Folio (`padding: s_sm 0` no contêiner + `margin: 0 s_sm` nos itens, separadores de borda a borda e `popover.menu > stack > box { padding: 0; margin: -10px; }` no GTK 3); `bottom-sheet > sheet` só no topo; janelas top-level (`messagedialog.csd`, `window.messagedialog`) ficam sem borda interna (enquadradas pelo Hyprland), com `messagedialog .titlebar` opaco em `bg` para evitar faixa transparente no topo; `.inline-toolbar` usa `chrome_bg` + hairline completa e `separator` transparente. Apenas `.suggested-action` recebe fundo `accent` (não `.default`).
 
 ## 4. Arquitetura do projeto
 
-- `omarchy_gtk/` (`tokens.py`, `css.py`, `icons.py`, `desktop.py`, `watch.py`, `cli.py`) + `bin/omarchy-gtk-apply` (entrypoint fino): gera `~/.config/gtk-4.0/omarchy.css` e `~/.config/gtk-3.0/omarchy.css`
+- `omarchy_gtk/` (`tokens.py`, `css.py`, `icons.py`, `desktop.py`, `fsutil.py`, `watch.py`, `cli.py`) + `bin/omarchy-gtk-apply` (entrypoint fino): gera `~/.config/gtk-4.0/omarchy.css` e `~/.config/gtk-3.0/omarchy.css`
   (`--install-hooks`, `--enable-watch`, `--disable-watch`, `--watch`, `--theme-dir`, `--rounding`, `--dump-tokens`, `--sync-baseline`, `--print-gtk4`, `--print-gtk3`,
   `--uninstall`); resolve os tokens com `resolve_state()` (paridade testada
   em 23 temas x raios 0 e 8). `bin/omarchy-gtk-hook` roda em `theme-set`/`font-set`.

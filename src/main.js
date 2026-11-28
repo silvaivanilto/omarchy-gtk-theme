@@ -34,7 +34,12 @@ function renderWindowToPng(win, paintable, outPath, scale) {
         const viewport = new Graphene.Rect();
         viewport.init(0, 0, w * scale, h * scale);
         if (!node) {
-            const transparent = new Gdk.RGBA({red: 0, green: 0, blue: 0, alpha: 0});
+            const transparent = new Gdk.RGBA({
+                red: 0,
+                green: 0,
+                blue: 0,
+                alpha: 0,
+            });
             node = Gsk.ColorNode.new(transparent, viewport);
         }
         const texture = renderer.render_texture(node, viewport);

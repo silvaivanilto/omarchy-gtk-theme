@@ -11,26 +11,33 @@ from pathlib import Path
 
 from omarchy_gtk.css import generate_gtk3_css, generate_gtk4_css
 from omarchy_gtk.desktop import (
+    MARK_BEGIN,
     _systemctl_user,
     apply_state,
     sync_gtk_settings_ini,
     update_import_block,
-    write_if_changed,
 )
-from omarchy_gtk.icons import sync_symbolic_folder_icons
+from omarchy_gtk.fsutil import write_if_changed
+from omarchy_gtk.icons import ICON_STAMP_NAME, sync_symbolic_folder_icons
 from omarchy_gtk.tokens import _xdg_dir, resolve_state
 from omarchy_gtk.watch import watch_loop
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 BIN_DIR = ROOT_DIR / "bin"
+WATCH_UNIT = "omarchy-gtk-watch.service"
+
+
+def _hook_paths(config_home: Path) -> list[Path]:
+    return [config_home / f"omarchy/hooks/{event}.d/omarchy-gtk-hook" for event in ("theme-set", "font-set")]
+
+
+def _is_live_config(config_home: Path) -> bool:
+    return config_home.resolve() == (Path.home() / ".config").resolve()
 
 
 def sync_omarchy_hooks(config_home: Path, uninstall: bool) -> list[Path]:
     hook_src = BIN_DIR / "omarchy-gtk-hook"
-    targets = [
-        config_home / "omarchy/hooks/theme-set.d/omarchy-gtk-hook",
-        config_home / "omarchy/hooks/font-set.d/omarchy-gtk-hook",
-    ]
+    targets = _hook_paths(config_home)
     changed: list[Path] = []
     for dst in targets:
         if uninstall:
@@ -52,10 +59,9 @@ def sync_omarchy_hooks(config_home: Path, uninstall: bool) -> list[Path]:
 
 def sync_watch_service(config_home: Path, enable: bool, quiet: bool) -> None:
     unit_dir = config_home / "systemd/user"
-    unit_name = "omarchy-gtk-watch.service"
+    unit_name = WATCH_UNIT
     unit_path = unit_dir / unit_name
-    is_live_config = config_home.resolve() == (Path.home() / ".config").resolve()
-    has_systemctl = is_live_config and bool(shutil.which("systemctl"))
+    has_systemctl = _is_live_config(config_home) and bool(shutil.which("systemctl"))
 
     if not enable:
         if has_systemctl:
@@ -82,7 +88,9 @@ def sync_watch_service(config_home: Path, enable: bool, quiet: bool) -> None:
     write_if_changed(unit_path, unit_content)
     if has_systemctl:
         _systemctl_user("daemon-reload")
-        _systemctl_user("enable", "--now", unit_name)
+        _systemctl_user("enable", unit_name)
+        # restart (not start) so a watcher already running picks up updated code.
+        _systemctl_user("restart", unit_name)
     if not quiet:
         print(f"Enabled systemd user watcher: {unit_path}")
 
@@ -112,6 +120,48 @@ def sync_baseline_style_css(quiet: bool) -> int:
     return 0
 
 
+def print_status(config_home: Path) -> int:
+    """Report what is installed and which theme the generated CSS was built from."""
+    data_home = _xdg_dir("XDG_DATA_HOME", ".local/share")
+
+    def first_line(path: Path) -> str:
+        try:
+            return path.read_text(encoding="utf-8").split("\n", 1)[0].strip("/* ").strip()
+        except OSError:
+            return "missing"
+
+    def imported(gtk_css: Path) -> str:
+        try:
+            return "yes" if MARK_BEGIN in gtk_css.read_text(encoding="utf-8") else "no"
+        except OSError:
+            return "no"
+
+    try:
+        stamp = json.loads((data_home / "icons" / ICON_STAMP_NAME).read_text(encoding="utf-8"))
+        icons_line = f"{stamp.get('key', {}).get('iconTheme', '?')} ({len(stamp.get('files', []))} overlay files)"
+    except (OSError, ValueError):
+        icons_line = "not synced"
+    hooks = [p for p in _hook_paths(config_home) if p.is_symlink() or p.is_file()]
+    watch_unit = config_home / "systemd/user" / WATCH_UNIT
+    if _is_live_config(config_home) and watch_unit.is_file():
+        watcher = "active" if _systemctl_user("is-active", "--quiet", WATCH_UNIT) == 0 else "installed, inactive"
+    else:
+        watcher = "installed" if watch_unit.is_file() else "not installed"
+    rows = [
+        ("GTK 4 CSS", first_line(config_home / "gtk-4.0/omarchy.css")),
+        ("GTK 3 CSS", first_line(config_home / "gtk-3.0/omarchy.css")),
+        ("Imported", f"gtk-4.0 {imported(config_home / 'gtk-4.0/gtk.css')}, gtk-3.0 {imported(config_home / 'gtk-3.0/gtk.css')}"),
+        ("Icons", icons_line),
+        ("Hooks", ", ".join(p.parent.name for p in hooks) if hooks else "not installed"),
+        ("Watcher", watcher),
+    ]
+    for label, value in rows:
+        print(f"{label + ':':<11}{value}")
+    if hooks and watcher == "active":
+        print("Note: hooks and watcher both apply the theme; keep one (--install-hooks or --enable-watch).")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         prog="omarchy-gtk-apply",
@@ -130,10 +180,13 @@ def main() -> int:
     parser.add_argument("--sync-baseline", action="store_true", help="Regenerate standalone src/style.css from the Tokyo Night fixture and exit")
     parser.add_argument("--no-settings", action="store_true", help="Do not sync font, icon theme and color scheme to GTK settings.ini and GNOME settings")
     parser.add_argument("--uninstall", action="store_true", help="Remove Omarchy GTK3/GTK4 CSS overrides, hooks, and watcher service")
+    parser.add_argument("--status", action="store_true", help="Show what is installed and exit")
     args = parser.parse_args()
 
     if args.sync_baseline:
         return sync_baseline_style_css(args.quiet)
+    if args.install_hooks and args.enable_watch:
+        parser.error("--install-hooks and --enable-watch do the same job; choose one")
 
     if args.no_settings:
         os.environ["OMARCHY_GTK_SYNC_SETTINGS"] = "0"
@@ -145,6 +198,9 @@ def main() -> int:
     config_home = _xdg_dir("XDG_CONFIG_HOME", ".config")
     gtk4_dir = config_home / "gtk-4.0"
     gtk3_dir = config_home / "gtk-3.0"
+
+    if args.status:
+        return print_status(config_home)
 
     if args.uninstall:
         update_import_block(gtk4_dir / "gtk.css", "", uninstall=True)
@@ -168,18 +224,18 @@ def main() -> int:
             print("Disabled systemd user watcher.")
         return 0
 
+    # Hooks and the watcher both re-apply on theme changes; installing one removes the other.
     if args.install_hooks:
+        if (config_home / "systemd/user" / WATCH_UNIT).is_file():
+            sync_watch_service(config_home, enable=False, quiet=True)
+            if not args.quiet:
+                print("Disabled the systemd user watcher in favor of the Omarchy hooks.")
         sync_omarchy_hooks(config_home, uninstall=False)
-        if (
-            config_home.resolve() == (Path.home() / ".config").resolve()
-            and _systemctl_user("is-active", "--quiet", "omarchy-gtk-watch.service") == 0
-        ):
-            _systemctl_user("restart", "omarchy-gtk-watch.service")
 
     if args.enable_watch:
+        if sync_omarchy_hooks(config_home, uninstall=True) and not args.quiet:
+            print("Removed the Omarchy hooks in favor of the systemd user watcher.")
         sync_watch_service(config_home, enable=True, quiet=args.quiet)
-        if args.install_hooks and not args.quiet:
-            print("Note: hooks and watcher both apply the theme; either one is enough.", file=sys.stderr)
 
     if args.watch:
         return watch_loop(gtk4_dir, gtk3_dir, args.quiet)

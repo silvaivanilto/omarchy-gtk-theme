@@ -388,18 +388,25 @@ def generate_libreoffice_css(state: dict) -> str:
     allow = R == 0
     b_none = _border_decl_gtk3({"color": "#00000000", "widths": [0, 0, 0, 0], "gradient": None}, reserve, allow_gradient=False)
     b_normal = _border_decl_gtk3(ctrl["normal"]["border"], reserve, allow_gradient=allow)
+    b_hover = _border_decl_gtk3(ctrl["hover"]["border"], reserve, allow_gradient=allow)
+    b_focus = _border_decl_gtk3(ctrl["focus"]["border"], reserve, allow_gradient=allow)
     b_popup_thin = _border_decl_gtk3(border_with_width(ctrl["normal"]["border"], 1), None, allow_gradient=False)
-    nb_col = rgba_css(parse_hex_rgba(ctrl["normal"]["border"]["color"]))
-    hb_col = rgba_css(parse_hex_rgba(ctrl["hover"]["border"]["color"]))
-    fb_col = rgba_css(parse_hex_rgba(ctrl["focus"]["border"]["color"]))
     c = lambda v: rgba_css(parse_hex_rgba(v))
     derived = _derived_chrome_colors(tk)
-    fg = c(pal["foreground"])
+    fg_c = parse_hex_rgba(pal["foreground"])
+    bg_c = parse_hex_rgba(pal["background"])
+    nf_c = parse_hex_rgba(ctrl["normal"]["fill"])
+    fg = rgba_css(fg_c)
+    accent = c(pal["accent"])
     faint = c(roles["textFaint"])
     track = c(roles["track"])
-    normal_fill = c(ctrl["normal"]["fill"])
+    bg_op = (bg_c[0], bg_c[1], bg_c[2], 1.0)
+    fg_op = (fg_c[0], fg_c[1], fg_c[2], 1.0)
+    field_bg = rgba_css(mix_color(bg_op, (nf_c[0], nf_c[1], nf_c[2], 1.0), nf_c[3]))
+    dark_shadow = rgba_css(mix_color(bg_op, fg_op, 0.25))
+    normal_fill = rgba_css(nf_c)
     hover_fill, focus_fill = c(ctrl["hover"]["fill"]), c(ctrl["focus"]["fill"])
-    selected_fill, pressed = c(ctrl["selected"]["fill"]), c(ctrl["pressed"]["fill"])
+    selected_fill, selected_text, pressed = c(ctrl["selected"]["fill"]), c(ctrl["selected"]["text"]), c(ctrl["pressed"]["fill"])
     popup_bg, popup_fg = c(tk["surfaces"]["popups"]["background"]), c(tk["surfaces"]["popups"]["text"])
     ctl_h = s["controlHeight"]
     inner_h = max(0, ctl_h - 2 * int(reserve[0]))
@@ -411,6 +418,10 @@ def generate_libreoffice_css(state: dict) -> str:
     lo_ctx = {
         "R": R,
         "fg": fg,
+        "accent": accent,
+        "accent_fg": derived["accent_fg"],
+        "field_bg": field_bg,
+        "dark_shadow": dark_shadow,
         "faint": faint,
         "track": track,
         "chevron": derived["chevron"],
@@ -418,15 +429,15 @@ def generate_libreoffice_css(state: dict) -> str:
         "hover_fill": hover_fill,
         "focus_fill": focus_fill,
         "selected_fill": selected_fill,
+        "selected_text": selected_text,
         "pressed": pressed,
         "accent_fill": derived["accent_fill"],
         "popup_bg": popup_bg,
         "popup_fg": popup_fg,
-        "nb_col": nb_col,
-        "hb_col": hb_col,
-        "fb_col": fb_col,
         "b_none": b_none,
         "b_normal": b_normal,
+        "b_hover": b_hover,
+        "b_focus": b_focus,
         "b_popup_thin": b_popup_thin,
         "inner_h": inner_h,
         "entry_h": _line_height_px(tk["font"]["body"], tk["font"]["resolvedFamily"]) + 2 * s["inputPaddingY"],

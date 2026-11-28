@@ -49,23 +49,30 @@ npm start              # or: gjs -m src/main.js
 
 ```bash
 bin/omarchy-gtk-apply                  # generate ~/.config/gtk-{3,4}.0/omarchy.css
-bin/omarchy-gtk-apply --install-hooks  # re-apply on Omarchy theme-set / font-set
-bin/omarchy-gtk-apply --enable-watch   # or use a systemd user watcher instead
-bin/omarchy-gtk-apply --uninstall      # remove overrides, hooks and watcher
+bin/omarchy-gtk-apply --enable-watch   # keep it in sync with a systemd user watcher (recommended)
+bin/omarchy-gtk-apply --install-hooks  # or re-apply only on Omarchy theme-set / font-set
+bin/omarchy-gtk-apply --status         # show what is installed
+bin/omarchy-gtk-apply --uninstall      # remove overrides, hooks, watcher and icon overlay
 ```
+
+The watcher and the hooks do the same job, so installing one removes the other. The watcher also follows Hyprland rounding, fontconfig and `shell.toml` changes; the hooks need no running process.
 
 Run `bin/omarchy-gtk-apply --help` for every option (`--watch`, `--theme-dir`, `--rounding`, `--dump-tokens`, `--sync-baseline`, `--print-gtk3`, `--print-gtk4`, ...).
 
 Each run also syncs, from the active Omarchy theme:
 
-| What          | Source                                           | Written to                                                                 |
-| ------------- | ------------------------------------------------ | -------------------------------------------------------------------------- |
-| Colors, shape | `colors.toml`, `shell.toml`, Hyprland rounding   | `~/.config/gtk-{3,4}.0/omarchy.css`                                        |
-| Font          | fontconfig `monospace` and the token font size   | CSS, `gtk-font-name`, GNOME `font-name`                                    |
+| What          | Source                                                                 | Written to                                                                                               |
+| ------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Colors, shape | `colors.toml`, `shell.toml`, Hyprland rounding                         | `~/.config/gtk-{3,4}.0/omarchy.css`                                                                      |
+| Font          | fontconfig `monospace` and the token font size                         | CSS, `gtk-font-name`, GNOME `font-name` (the monospace family becomes the interface font)                |
 | Icon theme    | `~/.config/omarchy/icons.theme` or `icons.theme` (defaults to Papirus) | `gtk-icon-theme-name`, GNOME `icon-theme`, `-gtk-icon-style: symbolic` + Papirus symbolic drives/folders |
-| Light / dark  | `mode` in `colors.toml`                          | `gtk-application-prefer-dark-theme`, GNOME `color-scheme`                  |
+| Light / dark  | `mode` in `colors.toml`                                                | `gtk-application-prefer-dark-theme`, GNOME `color-scheme`                                                |
 
 Use `--no-settings` to skip the `settings.ini` and GNOME settings. `--uninstall` removes the keys it wrote from `settings.ini`. `OMARCHY_GTK_ICON_THEME` pins the icon theme.
+
+- **Text size**: the CSS uses px from `[font] base-size`, which GTK does not scale. `gtk-font-name` stays anchored at the default size (12px → 9pt), because `omarchy display text size` already scales GTK's pt fonts through `text-scaling-factor`.
+- **Symlinked config**: a `gtk.css` or `settings.ini` symlinked by a dotfile manager is written through and stays a symlink.
+- **Icon overlay**: the themed folder/drive icons go to `~/.local/share/icons/<theme>/` directories without an `index.theme`. Every file is recorded in `~/.local/share/icons/.omarchy-gtk-icons.json`, and only those files are ever replaced or removed. Icon themes you installed yourself (with an `index.theme`) are never touched. System themes are looked up through `XDG_DATA_DIRS`.
 
 ### Standalone CSS in your own application
 
@@ -137,7 +144,7 @@ bin/omarchy-gtk-apply --sync-baseline                  # regenerate src/style.cs
 bin/omarchy-gtk-snap [--rounding 8] out.png lists      # headless PNG snapshot via gtk4-broadwayd
 ```
 
-Modular CSS templates live under `css/` (`gtk4/`, `gtk3/`, `apps/`), shared by the `omarchy_gtk/` Python package (`tokens.py`, `css.py`, `icons.py`, `desktop.py`, `watch.py`, `cli.py`, invoked by `bin/omarchy-gtk-apply`) and `src/theme.js`. Test fixtures (themes and reference token snapshots) live in `tests/fixtures/`.
+Modular CSS templates live under `css/` (`gtk4/`, `gtk3/`, `apps/`), shared by the `omarchy_gtk/` Python package (`tokens.py`, `css.py`, `icons.py`, `desktop.py`, `fsutil.py`, `watch.py`, `cli.py`, invoked by `bin/omarchy-gtk-apply`) and `src/theme.js`. Test fixtures (themes and reference token snapshots) live in `tests/fixtures/`.
 
 The showcase uses ES modules; each page lives in `src/pages/` and shared helpers in `src/components/`.
 
