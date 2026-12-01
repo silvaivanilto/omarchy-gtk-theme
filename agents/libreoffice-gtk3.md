@@ -189,5 +189,11 @@ broadwayd :78 & XDG_CONFIG_HOME=$(mktemp -d) GDK_BACKEND=broadway BROADWAY_DISPL
   ao medir, desligar `gtk-enable-animations` para ler o valor final (senão aparecem quadros intermediários e estados "presos").
 - **Galeria:** `tests/gtk3_vcl_gallery.py <css> <dark|light> <out.png>` desenha cada parte nativa em cada estado com os mesmos `gtk_render_*` do
   `drawNativeControl`; usar para revisar visualmente antes/depois de mexer no CSS.
+- **Abas inativas:** `tab_text` / `--om-tab-text` (`legible_text` em `tokens.py` e `legibleText` em `theme.js`) é o `dim` do tema levado em
+  direção ao `fg` em passos de 5% até 4,5:1 sobre `bg`; temas cujo `dim` já é legível ficam iguais. Vale para abas GTK 3/4, stack/view switchers e
+  o `TabTextColor` do VCL.
+- **Linha dupla em listas com moldura + separador** (`svx/ui/colorwindow.ui`, paletas de cor): `scrolledwindow.frame + separator.horizontal` fica
+  transparente (a moldura já divide). A moldura de canto reto "colada" ao botão nos popups de barra de ferramentas (Tabela, Cor) é desenhada pelo
+  VCL com `ShadowColor` (fundo ±64 de luminância, `updateSettings`): não é CSS.
 - **Teste:** `tests/gtk3_vcl_contexts.py` reconstrói todos os contextos (paridade com o fonte), acusa vazamentos do Adwaita em todos os
   estados e deriva as `StyleSettings`; `LibreOfficeVclContextTests` cobre 4 temas (claros e escuros) e exige `HelpColor` opaco e contrastes ≥ 4,5.

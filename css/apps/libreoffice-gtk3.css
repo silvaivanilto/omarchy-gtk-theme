@@ -65,5 +65,7 @@ notebook > header > tabs > tab > label:hover { color: {{fg}}; }
 notebook > header > tabs > tab > label:checked { color: {{selected_text}}; }
 /* MenuBarRolloverColor reads `menubar:selected` (never set on a real GtkMenuBar): the menubar item hover, pre-composited. */
 menubar:selected { background-color: {{hover_opaque}}; }
+/* svx/ui/colorwindow.ui (palette popups) and similar: a framed list directly followed by a separator drew two parallel lines; the frame already divides, so the separator keeps its space but is not painted. */
+scrolledwindow.frame + separator.horizontal { background-color: transparent; }
 button.small-button, button.small-button.flat, button.small-button:disabled, button.small-button.flat:disabled, toolbar.small-button button, toolbar.small-button button:disabled, toolbar.small-button toolbutton > button, toolbar.small-button toolbutton > button.flat, toolbar.small-button toolbutton > button:disabled, toolbar.small-button toolbutton > button.flat:disabled, box.small-button button, box.small-button button:disabled, combobox.small-button *.combo, box#combobox.small-button *.combo, box#combobox.small-button > entry:not(:only-child) + button.combo, entry.small-button, spinbutton.small-button, spinbutton.small-button entry, spinbutton.small-button button { padding: 0; margin: 0; border-width: 0; min-height: 0; min-width: 0; }
 combobox.novertpad *.combo, box#combobox.novertpad *.combo, box#combobox.novertpad > entry:not(:only-child) + button.combo { padding-top: 0; padding-bottom: 0; }

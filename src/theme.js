@@ -89,6 +89,18 @@ export function contrastFg(fill, bg, fg) {
         : {r: 255, g: 255, b: 255, a: 1};
 }
 
+/** `c` moved toward `fg` in 5% steps until it reads at `ratio`:1 on `bg` (opaque); unchanged when it already does. */
+function legibleText(c, bg, fg, ratio = 4.5) {
+    const bgOp = {r: bg.r, g: bg.g, b: bg.b, a: 1};
+    const fgOp = {r: fg.r, g: fg.g, b: fg.b, a: 1};
+    const cOp = {r: c.r, g: c.g, b: c.b, a: 1};
+    for (let step = 0; step <= 20; step++) {
+        const mixed = mixColor(cOp, fgOp, step / 20);
+        if (contrastRatio(mixed, bgOp) >= ratio) return mixed;
+    }
+    return fgOp;
+}
+
 function lerpRgbaHex(hexA, hexB, f) {
     if (f >= 1) return hexB;
     const a = parseColor(hexA) || {r: 0, g: 0, b: 0, a: 0};
@@ -1108,6 +1120,7 @@ export function buildColorsCss(state) {
         `  --om-warning: ${rgbaCss(warning)};`,
         `  --om-warning-fg: ${rgbaCss(contrastFg(warning, bg, fg))};`,
         `  --om-dim: ${rgbaCss(parseColor(roles.textDim))};`,
+        `  --om-tab-text: ${rgbaCss(legibleText(parseColor(roles.textDim), bg, fg))};`,
         `  --om-faint: ${rgbaCss(parseColor(roles.textFaint))};`,
         `  --om-track: ${rgbaCss(parseColor(roles.track))};`,
         `  --om-scrim: ${rgbaCss(parseColor(roles.scrim))};`,

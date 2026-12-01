@@ -12,6 +12,7 @@ from omarchy_gtk.tokens import (
     _round_half_up,
     contrast_fg,
     darker_color,
+    legible_text,
     mix_color,
     parse_hex_rgba,
     rgba_css,
@@ -213,6 +214,8 @@ def _derived_chrome_colors(tk: dict) -> dict[str, str]:
     chevron = darker_color(fg, 1.2) if is_dark else mix_color(fg, bg, 0.25)
     return {
         "knob_off": rgba_css(knob_off),
+        # Inactive tabs and view switchers: the theme's dim text, lifted toward fg only as far as WCAG AA needs.
+        "tab_text": rgba_css(legible_text(parse_hex_rgba(tk["roles"]["textDim"]), bg, fg)),
         "chevron": rgba_css(chevron),
         "accent_hover": rgba_css(mix_color(ac, fg, 0.15)),
         "accent_fg": rgba_css(contrast_fg(ac, bg, fg)),
@@ -329,6 +332,7 @@ def generate_gtk4_css(state: dict) -> str:
         var("om-warning", css_color(pal["warning"])),
         var("om-warning-fg", derived["warning_fg"]),
         var("om-dim", css_color(roles["textDim"])),
+        var("om-tab-text", derived["tab_text"]),
         var("om-faint", css_color(roles["textFaint"])),
         var("om-track", css_color(roles["track"])),
         var("om-scrim", css_color(roles["scrim"])),
@@ -438,6 +442,7 @@ def generate_gtk3_css(state: dict) -> str:
         "fg": fg,
         "bg": bg,
         "dim": css_color(roles["textDim"]),
+        "tab_text": derived["tab_text"],
         "faint": faint,
         "track": track,
         "accent": accent,

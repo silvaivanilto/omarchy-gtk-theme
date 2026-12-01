@@ -134,6 +134,16 @@ def contrast_fg(fill: RGBA, bg: RGBA, fg: RGBA) -> RGBA:
     return (0, 0, 0, 1.0) if relative_luminance(fill) > 0.179 else (255, 255, 255, 1.0)
 
 
+def legible_text(c: RGBA, bg: RGBA, fg: RGBA, ratio: float = 4.5) -> RGBA:
+    """`c` moved toward `fg` in 5% steps until it reads at `ratio`:1 on `bg` (opaque); unchanged when it already does."""
+    bg_op, fg_op, c_op = (bg[0], bg[1], bg[2], 1.0), (fg[0], fg[1], fg[2], 1.0), (c[0], c[1], c[2], 1.0)
+    for step in range(21):
+        mixed = mix_color(c_op, fg_op, step / 20)
+        if contrast_ratio(mixed, bg_op) >= ratio:
+            return mixed
+    return fg_op
+
+
 def darker_color(c: RGBA, factor: float) -> RGBA:
     f = round(factor * 100)
     if f < 100:

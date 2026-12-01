@@ -1507,6 +1507,7 @@ class LibreOfficeVclContextTests(unittest.TestCase):
                             self.assertGreaterEqual(self._contrast(s[text], s[back]), 4.5, f"{text} on {back}")
                         # VCL tabs: hover and selected labels read like GTK's own tabs, not like inactive ones.
                         self.assertEqual(s["TabRolloverTextColor"], s["WindowTextColor"])
+                        self.assertGreaterEqual(self._contrast(s["TabTextColor"], s["WindowColor"]), 4.5, "inactive VCL tab text")
                         pal = st["tokens"]["controls"]["selected"]["text"]
                         self.assertEqual(s["TabHighlightTextColor"], list(tokens.parse_hex_rgba(pal)[:3]))
                         self.assertNotEqual(s["MenuBarRolloverColor"], s["MenuBarColor"])
@@ -1523,6 +1524,28 @@ class LibreOfficeVclContextTests(unittest.TestCase):
             finally:
                 server.terminate()
                 server.wait()
+
+
+class InactiveTabTextTests(unittest.TestCase):
+    """Inactive tabs and view switchers use the theme's dim text, lifted toward fg only as far as WCAG AA needs."""
+
+    def test_inactive_tab_text_reads_at_aa_and_keeps_legible_dim(self) -> None:
+        for theme in fixture_themes():
+            with self.subTest(theme=theme.name), theme_env(theme, 0):
+                st = tokens.resolve_state()
+                tk = st["tokens"]
+                bg = tokens.parse_hex_rgba(tk["palette"]["background"])
+                fg = tokens.parse_hex_rgba(tk["palette"]["foreground"])
+                dim = tokens.parse_hex_rgba(tk["roles"]["textDim"])
+                tab = tokens.legible_text(dim, bg, fg)
+                self.assertGreaterEqual(tokens.contrast_ratio(tab, (*bg[:3], 1.0)), 4.5)
+                if tokens.contrast_ratio((*dim[:3], 1.0), (*bg[:3], 1.0)) >= 4.5:
+                    self.assertEqual(tab[:3], dim[:3])  # already legible: the theme's own dim is kept
+                expected = tokens.rgba_css(tab)
+                self.assertIn(f"--om-tab-text: {expected};", css.generate_gtk4_css(st))
+                gtk3 = css.generate_gtk3_css(st)
+                rule = next(line for line in gtk3.splitlines() if line.startswith("notebook > header > tabs > tab, stackswitcher > button"))
+                self.assertIn(f"color: {expected};", rule)
 
 
 class PopupCornerTests(unittest.TestCase):
