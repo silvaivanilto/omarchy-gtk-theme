@@ -62,7 +62,7 @@ menu menuitem check, menu menuitem radio, menu menuitem check:checked, menu menu
 popover modelbutton check, popover modelbutton radio, popover modelbutton check:checked, popover modelbutton radio:checked { background-color: transparent; border: none; border-image: none; color: {{accent}}; min-width: {{menu_chk_size}}px; min-height: {{menu_chk_size}}px; margin: 0 {{s_rowGap}}px; }
 menu menuitem check:first-child, menu menuitem radio:first-child, popover modelbutton check:first-child, popover modelbutton radio:first-child { margin: 0 {{s_rowGap}}px 0 0; }
 menu menuitem check:last-child, menu menuitem radio:last-child, popover modelbutton check:last-child, popover modelbutton radio:last-child { margin: 0 0 0 {{s_rowGap}}px; }
-menu menuitem:disabled check, menu menuitem:disabled radio, popover modelbutton:disabled check, popover modelbutton:disabled radio { color: {{faint}}; }
+menu menuitem:disabled check, menu menuitem:disabled radio, menu menuitem check:disabled, menu menuitem radio:disabled, popover modelbutton:disabled check, popover modelbutton:disabled radio { color: {{faint}}; }
 tooltip, tooltip.background { background-color: {{tip_bg}}; color: {{tip_fg}}; {{b_tip}} border-radius: {{R}}px; padding: {{s_controlPaddingY}}px {{s_controlPaddingX}}px; font-size: {{f_bodySmall}}px; }
 tooltip decoration { border-radius: {{R}}px; }
 tooltip > box { padding: 0; }

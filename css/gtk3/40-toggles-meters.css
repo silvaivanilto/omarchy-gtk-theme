@@ -34,7 +34,7 @@ scrollbar junction, scrolledwindow > junction { background-color: transparent; b
 progressbar trough { background-color: {{track}}; border-radius: {{meter_r}}px; min-height: {{s_meterThickness}}px; border: none; }
 progressbar progress { background-color: {{accent}}; border-radius: {{meter_r}}px; min-height: {{s_meterThickness}}px; border: none; margin: 0; }
 progressbar.vertical trough, progressbar.vertical progress { min-width: {{s_meterThickness}}px; min-height: 0; }
-progressbar:disabled progress { background-color: {{faint}}; }
+progressbar:disabled progress, progressbar progress:disabled { background-color: {{faint}}; }
 progressbar text { color: {{dim}}; font-size: {{f_caption}}px; }
 progressbar { color: {{dim}}; }
 levelbar trough { background-color: {{track}}; border-radius: {{meter_r}}px; min-height: {{s_meterThickness}}px; border: none; padding: 0; }

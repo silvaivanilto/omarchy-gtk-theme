@@ -182,5 +182,12 @@ broadwayd :78 & XDG_CONFIG_HOME=$(mktemp -d) GDK_BACKEND=broadway BROADWAY_DISPL
   ficavam com fundo preto), `notebook > header > tabs > tab > label:hover/:checked` (`TabRolloverTextColor` = `fg`, `TabHighlightTextColor` =
   `selected_text`, como as abas GTK; usados pelo `TabControl` do VCL, ex. notebookbar _Abas_) e `menubar:selected` (`MenuBarRolloverColor`
   opaco, nunca aplicado a um `GtkMenuBar` real). `TabTextColor` (abas inativas) segue `dim`, como as abas GTK.
+- **Estado só no nó:** o LO aplica o estado (`INSENSITIVE`, `CHECKED`…) apenas no contexto que desenha, sem estado nos ancestrais.
+  Regras que dependem do ancestral (`menuitem:disabled check`, `progressbar:disabled progress`) precisam também da forma com o estado no
+  próprio nó (`menuitem check:disabled`, `progress:disabled`); num app GTK real o estado se propaga aos filhos, então é equivalente.
+- **Transições:** os contextos de widget real (botão de ferramenta, cabeçalho de árvore, `GtkTextView`) animam as transições CSS do Adwaita;
+  ao medir, desligar `gtk-enable-animations` para ler o valor final (senão aparecem quadros intermediários e estados "presos").
+- **Galeria:** `tests/gtk3_vcl_gallery.py <css> <dark|light> <out.png>` desenha cada parte nativa em cada estado com os mesmos `gtk_render_*` do
+  `drawNativeControl`; usar para revisar visualmente antes/depois de mexer no CSS.
 - **Teste:** `tests/gtk3_vcl_contexts.py` reconstrói todos os contextos (paridade com o fonte), acusa vazamentos do Adwaita em todos os
   estados e deriva as `StyleSettings`; `LibreOfficeVclContextTests` cobre 4 temas (claros e escuros) e exige `HelpColor` opaco e contrastes ≥ 4,5.

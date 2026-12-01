@@ -23,6 +23,8 @@ from gtk3_color_leaks import _allowed_colors, _is_allowed  # noqa: E402
 css_text = open(css_path, encoding="utf-8").read()
 Gtk.Settings.get_default().set_property("gtk-theme-name", "Adwaita")
 Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", mode == "dark")
+# Read settled values: real-widget contexts (toolbar button, tree header, text view) otherwise return CSS transition frames.
+Gtk.Settings.get_default().set_property("gtk-enable-animations", False)
 prov = Gtk.CssProvider(); prov.load_from_data(css_text.encode())
 Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_USER)
 allowed = _allowed_colors(css_text)
@@ -127,7 +129,9 @@ real["Toolbar"], real["ToolbarSeparator"], real["ToolButton"] = tb, sepitem, btn
 tree = Gtk.TreeView()
 for i in range(3): tree.append_column(Gtk.TreeViewColumn(title="M"))
 fixed.put(tree, 0, 0); real["TreeHeaderButton"] = tree.get_column(1).get_button()
-win.show_all()
+# Like the GtkSalGraphics constructor: the cache window is only realized (never mapped, so no CSS transitions run),
+# and gtk_widget_show_all() is called on the container.
+win.realize(); fixed.realize(); fixed.show_all()
 for k, w in real.items(): S[k] = w.get_style_context()
 
 F = Gtk.StateFlags

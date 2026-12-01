@@ -1510,6 +1510,16 @@ class LibreOfficeVclContextTests(unittest.TestCase):
                         pal = st["tokens"]["controls"]["selected"]["text"]
                         self.assertEqual(s["TabHighlightTextColor"], list(tokens.parse_hex_rgba(pal)[:3]))
                         self.assertNotEqual(s["MenuBarRolloverColor"], s["MenuBarColor"])
+                        # Native parts LibreOffice draws with the state on the node only (no state on the ancestors).
+                        ctx = out["contexts"]
+                        faint = list(tokens.parse_hex_rgba(st["tokens"]["roles"]["textFaint"])[:3])
+                        self.assertEqual(ctx["CheckMenuItemCheck"]["insensitive"]["fg"][:3], faint)
+                        self.assertEqual(ctx["RadioMenuItemRadio"]["insensitive"]["fg"][:3], faint)
+                        self.assertEqual(ctx["ProgressProgress"]["insensitive"]["bg"][:3], faint)
+                        tool = ctx["ToolButton"]
+                        self.assertEqual(tool["normal"]["bg"][3], 0)  # flat at rest
+                        self.assertGreater(tool["prelight"]["bg"][3], 0)  # hover shows
+                        self.assertGreater(tool["checked"]["bg"][3], tool["prelight"]["bg"][3])  # toggled (e.g. Bold on) stands out
             finally:
                 server.terminate()
                 server.wait()
