@@ -1841,12 +1841,14 @@ class ThemeController {
                   ],
               ];
 
-        const scheduleReload = (rearmTheme = false) => {
+        // Hyprland reloads its config itself and then emits `configreloaded`; a config file event waits long
+        // enough to merge with it and read the reloaded options (same as omarchy_gtk/watch.py).
+        const scheduleReload = (rearmTheme = false, delayMs = 150) => {
             this._pendingRearm = this._pendingRearm || rearmTheme;
             if (this._coalesceId) GLib.source_remove(this._coalesceId);
             this._coalesceId = GLib.timeout_add(
                 GLib.PRIORITY_DEFAULT,
-                150,
+                delayMs,
                 () => {
                     this._coalesceId = 0;
                     if (this._disposed) return GLib.SOURCE_REMOVE;
@@ -1874,7 +1876,8 @@ class ThemeController {
                     null
                 );
                 monitor.connect('changed', (_m, f, o) => {
-                    if (isEventRelevant(kind, f, o)) scheduleReload(isCurrent);
+                    if (isEventRelevant(kind, f, o))
+                        scheduleReload(isCurrent, kind === 'hypr' ? 600 : 150);
                 });
                 this._monitors.push(monitor);
             } catch {

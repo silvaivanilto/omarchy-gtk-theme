@@ -406,6 +406,12 @@ class ApplyTests(unittest.TestCase):
             self.assertIn(f'ExecStart="{apply_bin}" --watch --quiet\n', unit)
             cli.sync_watch_service(config_home, enable=False, quiet=True)
             self.assertFalse((config_home / "systemd/user" / cli.WATCH_UNIT).exists())
+            # A literal `%` in the repository path is escaped from systemd's specifier expansion.
+            with mock.patch.object(cli, "BIN_DIR", Path("/opt/100%/bin")):
+                cli.sync_watch_service(config_home, enable=True, quiet=True)
+            unit = (config_home / "systemd/user" / cli.WATCH_UNIT).read_text()
+            self.assertIn("ConditionPathExists=/opt/100%%/bin/omarchy-gtk-apply\n", unit)
+            self.assertIn('ExecStart="/opt/100%%/bin/omarchy-gtk-apply" --watch --quiet\n', unit)
 
     def test_gtk3_css_parses_and_covers_controls(self) -> None:
         themes = fixture_themes()
@@ -1395,6 +1401,21 @@ class LibreOfficeStartCenterTests(unittest.TestCase):
         with mock.patch.object(libreoffice, "is_running", return_value=True):
             self.assertEqual(libreoffice.sync_startcenter(self.state), "deferred")
         self.assertEqual(self.xcu.read_text(), self.XCU)
+
+    def test_custom_profile_url_is_percent_decoded(self) -> None:
+        # soffice.bin -env:UserInstallation=file:///.../with%20space: the decoded path must match the profile.
+        spaced = self.tmp / "with space"
+        (spaced / "user").mkdir(parents=True)
+        (spaced / "user" / ".lock").write_text("")
+        url = "file://" + str(spaced).replace(" ", "%20")
+        proc = mock.MagicMock()
+        proc.name = "4242"
+        proc.__truediv__ = lambda _self, name: {
+            "comm": mock.Mock(read_text=lambda: "soffice.bin\n"),
+            "cmdline": mock.Mock(read_bytes=lambda: b"soffice.bin\0-env:UserInstallation=" + url.encode() + b"\0"),
+        }[name]
+        with mock.patch.object(Path, "iterdir", return_value=iter([proc])):
+            self.assertTrue(libreoffice.is_running(spaced / "user"))
 
     def test_stale_lock_does_not_block(self) -> None:
         (self.profile / ".lock").write_text("")

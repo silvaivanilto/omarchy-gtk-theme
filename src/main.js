@@ -14,7 +14,7 @@ import {MainWindow} from './components/MainWindow.js';
 import {themeController} from './theme.js';
 
 function getFallbackCssPath() {
-    const scriptPath = import.meta.url.replace('file://', '');
+    const [scriptPath] = GLib.filename_from_uri(import.meta.url);
     const scriptDir = GLib.path_get_dirname(scriptPath);
     return GLib.build_filenamev([scriptDir, 'style.css']);
 }

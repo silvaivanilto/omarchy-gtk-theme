@@ -14,6 +14,7 @@ import json
 import re
 import shutil
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 from omarchy_gtk.fsutil import write_if_changed
 from omarchy_gtk.tokens import _xdg_dir, parse_hex_rgba
@@ -50,7 +51,7 @@ def is_running(profile: Path) -> bool:
         if not custom:
             return True  # default profile
         url = custom[0].split("=", 1)[1]
-        if url.startswith("file://") and Path(url[7:]).resolve() in (default_profile, default_profile.parent):
+        if url.startswith("file://") and Path(unquote(urlparse(url).path)).resolve() in (default_profile, default_profile.parent):
             return True
     return False
 

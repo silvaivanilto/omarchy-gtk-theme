@@ -58,7 +58,12 @@ cleanup() {
 BD_PID=$!
 trap cleanup EXIT
 
-sleep 0.15
+# Wait (up to ~3 s) until broadwayd accepts connections instead of racing a fixed sleep.
+for _ in $(seq 60); do
+  (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null && break
+  kill -0 "$BD_PID" 2>/dev/null || { echo "omarchy-gtk-snap: $BROADWAY_BIN exited" >&2; exit 1; }
+  sleep 0.05
+done
 
 export GDK_BACKEND=broadway
 export BROADWAY_DISPLAY="$DISPLAY_NUM"

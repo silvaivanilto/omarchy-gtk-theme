@@ -75,7 +75,8 @@ def sync_watch_service(config_home: Path, enable: bool, quiet: bool) -> None:
                 _systemctl_user("daemon-reload")
         return
 
-    apply_bin = str(BIN_DIR / "omarchy-gtk-apply")
+    # systemd expands `%` specifiers in ExecStart= and Condition*=, so a literal `%` in the path is doubled.
+    apply_bin = str(BIN_DIR / "omarchy-gtk-apply").replace("%", "%%")
     quoted_bin = '"' + apply_bin.replace("\\", "\\\\").replace('"', '\\"') + '"'
     unit_content = (
         "[Unit]\n"
