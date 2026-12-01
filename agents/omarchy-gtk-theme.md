@@ -78,6 +78,7 @@ independente e resolve os tokens por conta própria (`colors.toml`, `shell.toml`
   (stackswitcher, tab button, spinbutton button, entry button, splitbutton).
 - `border-image` gradiente só com `radius == 0`; usar `border_reserve` para não haver relayout.
 - `entry progress` no GTK 3 preenche o campo: reduzir a `border-bottom: 2px solid accent`.
+- O toplevel de menus/combos (`window.background.popup.csd`) pinta `bg` em retângulo: com `radius > 0` aparecia um quadrado fora do canto arredondado do `menu`. Manter `window.popup.csd` (e `window#gtk-combobox-popup-window.csd`) transparentes e `background-clip: border-box` no `menu` e no `scrolledwindow` do combo do LibreOffice, para a borda translúcida manter a cor com `radius == 0`.
 - `switch:disabled` herda `color` de `*:disabled`: forçar `color: transparent` (senão aparece o símbolo O/I).
 - `.view`, `textview text`, `textview border`, `placessidebar.frame` precisam de regra própria (vazamento do Adwaita).
 - Gradientes/`background-image` do Adwaita-dark: `background-image: none` explícito nos estados.

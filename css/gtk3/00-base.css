@@ -5,6 +5,8 @@ window, .background, dialog, popover, tooltip { background-color: {{bg}}; color:
 decoration, decoration:backdrop { border-radius: {{R}}px; box-shadow: none; outline: none; }
 .popup.csd decoration, tooltip.csd decoration { border-radius: {{R}}px; box-shadow: none; outline: none; margin: 0; }
 window.csd, window.csd:backdrop, window.solid-csd, window.solid-csd:backdrop { border-radius: 0 0 {{R}}px {{R}}px; box-shadow: none; outline: none; }
+/* Composited popup toplevels (menus, combo and completion popups) are transparent: only the rounded `menu`/content paints, so no square window background shows past its corners. Non-composited popups (no .csd) keep the opaque background. */
+window.popup.csd, window.popup.csd:backdrop { background-color: transparent; background-image: none; }
 :not(window):not(decoration):drop(active) { border-color: {{accent}}; box-shadow: 0 0 0 1px {{accent}} inset; caret-color: {{accent}}; }
 .view, .view text, .view:backdrop, .view text:backdrop { background-color: {{chrome_bg}}; color: {{fg}}; border: none; }
 .view:disabled, .view text:disabled { background-color: {{chrome_bg}}; color: {{faint}}; }

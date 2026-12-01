@@ -1444,6 +1444,20 @@ class LibreOfficeStartCenterTests(unittest.TestCase):
         self.assertEqual(self.xcu.read_text(), changed)
 
 
+class PopupCornerTests(unittest.TestCase):
+    """Rounded GTK 3 menus and LibreOffice combo popups must not show a square window background past their corners."""
+
+    def test_composited_popup_toplevels_are_transparent_and_menus_paint_under_their_border(self) -> None:
+        with theme_env(FIXTURES_DIR / "tokyo-night", 6):
+            st = tokens.resolve_state()
+            gtk3, lo = css.generate_gtk3_css(st), css.generate_libreoffice_css(st)
+        self.assertIn("window.popup.csd, window.popup.csd:backdrop { background-color: transparent;", gtk3)
+        self.assertIn("window#gtk-combobox-popup-window.csd { background-color: transparent; }", lo)
+        # The rounded surfaces paint under their own border, so a translucent border keeps the same color.
+        self.assertIn("menu, .menu, .context-menu { background-image: none; background-clip: border-box;", gtk3)
+        self.assertIn("window#gtk-combobox-popup-window scrolledwindow { background-clip: border-box;", lo)
+
+
 class WatcherRobustnessTests(unittest.TestCase):
     """A failing apply must never stop the watcher, and Hyprland config edits merge with `configreloaded`."""
 

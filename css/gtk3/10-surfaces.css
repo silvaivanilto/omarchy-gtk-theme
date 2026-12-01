@@ -45,7 +45,7 @@ popover > *, popover.background > * { background-color: {{popup_bg}}; color: {{p
 popover.menu > *, popover.menu > stack { background-color: {{menu_bg}}; color: {{menu_fg}}; padding: {{s_sm}}px 0; margin: 0; }
 popover.menu > stack > box { padding: 0; margin: -10px; }
 popover > arrow, popover.background > arrow, popover.menu > arrow { background: transparent; border: none; border-image: none; min-height: 0; min-width: 0; margin: 0; padding: 0; }
-menu, .menu, .context-menu { background-image: none; background-color: {{menu_bg}}; color: {{menu_fg}}; {{b_popup_thin}} border-radius: {{R}}px; padding: {{s_sm}}px 0; }
+menu, .menu, .context-menu { background-image: none; background-clip: border-box; background-color: {{menu_bg}}; color: {{menu_fg}}; {{b_popup_thin}} border-radius: {{R}}px; padding: {{s_sm}}px 0; }
 menu > arrow, .menu > arrow, .context-menu > arrow { background-image: none; background-color: {{menu_bg}}; color: {{dim}}; border: none; min-height: {{menu_arrow_size}}px; min-width: {{menu_arrow_size}}px; padding: {{s_xxs}}px; }
 menu > arrow:hover, .menu > arrow:hover, .context-menu > arrow:hover { background-color: {{hover_fill}}; color: {{fg}}; }
 menu > arrow:disabled, .menu > arrow:disabled, .context-menu > arrow:disabled { background-color: transparent; color: transparent; border: none; }
