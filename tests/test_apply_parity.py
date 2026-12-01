@@ -1465,6 +1465,56 @@ class LibreOfficeStartCenterTests(unittest.TestCase):
         self.assertEqual(self.xcu.read_text(), changed)
 
 
+class LibreOfficeVclContextTests(unittest.TestCase):
+    """LibreOffice's own native drawing and system colors (tests/gtk3_vcl_contexts.py rebuilds its synthetic style paths)."""
+
+    @staticmethod
+    def _contrast(a: list[int], b: list[int]) -> float:
+        return tokens.contrast_ratio((*a, 1.0), (*b, 1.0))
+
+    def test_vcl_contexts_have_no_leaks_and_usable_system_colors(self) -> None:
+        broadwayd = shutil.which("broadwayd")
+        if not broadwayd:
+            self.skipTest("needs broadwayd")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            display = f":{20000 + os.getpid() % 10000}"
+            server = subprocess.Popen([broadwayd, display], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                time.sleep(0.5)
+                (tmp_path / "config").mkdir()
+                env = {**os.environ, "GDK_BACKEND": "broadway", "BROADWAY_DISPLAY": display, "XDG_CONFIG_HOME": str(tmp_path / "config")}
+                for theme, mode in (("tokyo-night", "dark"), ("catppuccin-latte", "light"), ("gruvbox", "dark"), ("flexoki-light", "light")):
+                    with theme_env(FIXTURES_DIR / theme, 6):
+                        st = tokens.resolve_state()
+                        full_css = "\n".join((css.generate_gtk3_css(st), css.generate_libreoffice_css(st), css.generate_xdg_portal_css(st)))
+                    css_file = tmp_path / f"{theme}.css"
+                    css_file.write_text(full_css, encoding="utf-8")
+                    proc = subprocess.run(
+                        [sys.executable, "-I", str(ROOT / "tests/gtk3_vcl_contexts.py"), str(css_file), mode],
+                        env=env, capture_output=True, text=True, timeout=120,
+                    )
+                    self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
+                    out = json.loads(proc.stdout)
+                    s = out["settings"]
+                    with self.subTest(theme=theme):
+                        self.assertEqual(out["leaks"], [], "Adwaita colors in LibreOffice's native VCL contexts")
+                        # HelpColor must be a real, opaque tooltip background (it turned black when transparent).
+                        self.assertEqual(out["alpha"]["HelpColor"], 1.0)
+                        self.assertGreaterEqual(self._contrast(s["HelpTextColor"], s["HelpColor"]), 4.5)
+                        for text, back in (("MenuTextColor", "MenuColor"), ("HighlightTextColor", "HighlightColor"),
+                                           ("WindowTextColor", "FieldColor"), ("MenuBarTextColor", "MenuBarRolloverColor")):
+                            self.assertGreaterEqual(self._contrast(s[text], s[back]), 4.5, f"{text} on {back}")
+                        # VCL tabs: hover and selected labels read like GTK's own tabs, not like inactive ones.
+                        self.assertEqual(s["TabRolloverTextColor"], s["WindowTextColor"])
+                        pal = st["tokens"]["controls"]["selected"]["text"]
+                        self.assertEqual(s["TabHighlightTextColor"], list(tokens.parse_hex_rgba(pal)[:3]))
+                        self.assertNotEqual(s["MenuBarRolloverColor"], s["MenuBarColor"])
+            finally:
+                server.terminate()
+                server.wait()
+
+
 class PopupCornerTests(unittest.TestCase):
     """Rounded GTK 3 menus and LibreOffice combo popups must not show a square window background past their corners."""
 

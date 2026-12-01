@@ -484,6 +484,11 @@ def generate_gtk3_css(state: dict) -> str:
     return header + _render_css_dir("gtk3", ctx)
 
 
+def _over(base: RGBA, top: RGBA) -> RGBA:
+    """`top` composited over an opaque `base` (LibreOffice drops the alpha of the colors it reads)."""
+    return mix_color(base, (*top[:3], 1.0), top[3])
+
+
 def generate_libreoffice_css(state: dict) -> str:
     """GTK 3 add-on for the LibreOffice `gtk3` VCL plugin (loaded after omarchy.css)."""
     tk = state["tokens"]
@@ -519,6 +524,9 @@ def generate_libreoffice_css(state: dict) -> str:
         "pressed": css_color(ctrl["pressed"]["fill"]),
         "popup_bg": css_color(popups["background"]),
         "popup_fg": css_color(popups["text"]),
+        "tip_bg_opaque": rgba_css(_over(bg_opaque, parse_hex_rgba(tk["surfaces"]["tooltip"]["background"]))),
+        "tip_fg": css_color(tk["surfaces"]["tooltip"]["text"]),
+        "hover_opaque": rgba_css(_over(bg_opaque, parse_hex_rgba(ctrl["hover"]["fill"]))),
         **_popup_row_spacing(s["popupRowHeight"], tk["font"]["body"], s["sm"]),
         # menuitem text inset (margin + padding) minus CellRendererText's 2px xpad
         "pop_row_pad_x": max(0, s["sm"] + s["controlPaddingX"] - 2),

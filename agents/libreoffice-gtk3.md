@@ -163,3 +163,24 @@ broadwayd :78 & XDG_CONFIG_HOME=$(mktemp -d) GDK_BACKEND=broadway BROADWAY_DISPL
   por `GetListBoxMaximumLineCount()`. Padding de célula no CSS **não** entra nessa conta e faz aparecer barra de rolagem até com 3 itens. Por isso a
   altura da linha vem de `-GtkTreeView-vertical-separator` (`_popup_row_spacing` em `css.py`), e o respiro da lista (`padding` do `scrolledwindow`) mais
   a borda de 1px cabem no separador extra.
+
+## 12. Desenho nativo do VCL e cores do sistema (caminhos sintéticos)
+
+- **[fonte `vcl/unx/gtk3/salnativewidgets-gtk.cxx`]** Fora dos diálogos `weld`, o LO desenha os controles nativos (botões, checks, radios,
+  campos, combos/listboxes, spin, barras de rolagem, progresso, notebook/abas, frames, separadores, menus e barra de menus, cabeçalho de
+  lista) com `gtk_render_background/frame/check/option/arrow` sobre **contextos de caminho sintético** (`createStyleContext`): um
+  `GtkWidgetPath` montado com tipos + nomes de nó, sem a hierarquia real de widgets, com pai = o toplevel. Barra de ferramentas, botão de
+  ferramenta, `GtkTextView`, separadores e o botão de cabeçalho de árvore são widgets reais num `GtkFixed`.
+- **[fonte, `updateSettings`]** As cores do sistema (`StyleSettings`) são lidas desses contextos com o **alfa descartado** (`getColor()`):
+  janela (`window.background`: fundo, texto, fonte; `PRELIGHT` para textos de hover), `GtkTextView.view` (seleção, campo, `DarkShadowColor`),
+  dica (`GtkWindow.tooltip > GtkLabel.label`), `menu`/`menubar`/`menuitem` e o `label` do item, botão de link (`LINK`/`VISITED`), `label` da aba
+  (`NORMAL`/`PRELIGHT`/`CHECKED`) e o botão de ferramenta. Cor translúcida sem regra opaca vira preto (alfa 0) ou fica sólida.
+- **Seletores:** caminhos montados só com tipos (dica, `GtkTextView`) **não têm nome de nó CSS**: só casam seletores por **nome de tipo**
+  (`GtkWindow.tooltip > GtkLabel`, `GtkTextView.view`). Os demais têm nome de nó e casam com seletores normais (`notebook > header > tabs > tab`).
+  O LO guarda/restaura só o **estado** (não chama `gtk_style_context_save`).
+- **Regras em `omarchy-libreoffice.css`:** `GtkWindow.tooltip > GtkLabel` (`HelpColor`/`HelpTextColor` opacos: as dicas desenhadas pelo VCL
+  ficavam com fundo preto), `notebook > header > tabs > tab > label:hover/:checked` (`TabRolloverTextColor` = `fg`, `TabHighlightTextColor` =
+  `selected_text`, como as abas GTK; usados pelo `TabControl` do VCL, ex. notebookbar _Abas_) e `menubar:selected` (`MenuBarRolloverColor`
+  opaco, nunca aplicado a um `GtkMenuBar` real). `TabTextColor` (abas inativas) segue `dim`, como as abas GTK.
+- **Teste:** `tests/gtk3_vcl_contexts.py` reconstrói todos os contextos (paridade com o fonte), acusa vazamentos do Adwaita em todos os
+  estados e deriva as `StyleSettings`; `LibreOfficeVclContextTests` cobre 4 temas (claros e escuros) e exige `HelpColor` opaco e contrastes ≥ 4,5.

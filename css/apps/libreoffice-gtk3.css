@@ -57,5 +57,13 @@ GtkTextView.view { background-color: {{field_bg}}; }
 GtkTextView.view:disabled { background-color: transparent; color: {{dark_shadow}}; }
 /* HighlightColor/AccentColor/HighlightTextColor (Calc active headers, Start Center thumbnails, style and font previews, document selection): the menus' selection, accent at 18% pre-composited because LibreOffice drops the alpha, with the menu text color. */
 GtkTextView.view:selected, GtkTextView.view:focus:selected { background-color: {{highlight_bg}}; color: {{fg}}; }
+/* VCL system colors read from synthetic style paths (vcl/unx/gtk3/salnativewidgets-gtk.cxx, updateSettings), alpha dropped, so opaque:
+   HelpColor/HelpTextColor (VCL-drawn help tips in documents: Calc formula autocompletion, Writer word completion, drag position) come from the background and color of the label in a type-only path (GtkWindow.tooltip > GtkLabel.label, no CSS node names, so only GTK type selectors match); left transparent it turned black. A real GTK 3 tooltip's label sits inside a box, so this never matches it. */
+GtkWindow.tooltip > GtkLabel { background-color: {{tip_bg_opaque}}; color: {{tip_fg}}; }
+/* TabRolloverTextColor/TabHighlightTextColor (VCL TabControl, e.g. the Tabbed notebookbar) read the tab label in PRELIGHT/CHECKED; match GTK's own tabs (hover fg, selected selected_text). GTK 3 also puts these states on real tab labels. */
+notebook > header > tabs > tab > label:hover { color: {{fg}}; }
+notebook > header > tabs > tab > label:checked { color: {{selected_text}}; }
+/* MenuBarRolloverColor reads `menubar:selected` (never set on a real GtkMenuBar): the menubar item hover, pre-composited. */
+menubar:selected { background-color: {{hover_opaque}}; }
 button.small-button, button.small-button.flat, button.small-button:disabled, button.small-button.flat:disabled, toolbar.small-button button, toolbar.small-button button:disabled, toolbar.small-button toolbutton > button, toolbar.small-button toolbutton > button.flat, toolbar.small-button toolbutton > button:disabled, toolbar.small-button toolbutton > button.flat:disabled, box.small-button button, box.small-button button:disabled, combobox.small-button *.combo, box#combobox.small-button *.combo, box#combobox.small-button > entry:not(:only-child) + button.combo, entry.small-button, spinbutton.small-button, spinbutton.small-button entry, spinbutton.small-button button { padding: 0; margin: 0; border-width: 0; min-height: 0; min-width: 0; }
 combobox.novertpad *.combo, box#combobox.novertpad *.combo, box#combobox.novertpad > entry:not(:only-child) + button.combo { padding-top: 0; padding-bottom: 0; }
