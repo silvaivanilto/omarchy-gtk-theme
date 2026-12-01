@@ -5,7 +5,8 @@ Especialista em **como o LibreOffice (plugin VCL `gtk3`) é desenhado** e em com
 Complementa [omarchy-gtk-theme.md](omarchy-gtk-theme.md) (regras gerais de GTK 3/4 do projeto).
 
 > Origem dos fatos: **[local]** = observado nesta máquina (binários, env, CSS gerado);
-> **[doc]** = documentação pública do LibreOffice/TDF e GTK; **[inferido]** = dedução, validar com o GTK Inspector.
+> **[doc]** = documentação pública do LibreOffice/TDF e GTK; **[fonte]** = código do LibreOffice (`LibreOffice/core`, master,
+> conferido em 2026-11-30 contra o LO 26.8 instalado); **[inferido]** = dedução, validar com o GTK Inspector.
 > A documentação oficial sobre estilização do plugin gtk3 é escassa: não afirmar mais do que isto sem verificar.
 
 ## 1. Papel
@@ -20,8 +21,11 @@ Complementa [omarchy-gtk-theme.md](omarchy-gtk-theme.md) (regras gerais de GTK 3
 - **[local]** `SAL_USE_VCLPLUGIN=gtk3` já está definido no ambiente do usuário.
 - **[local]** Plugins instalados em `/usr/lib/libreoffice/program/`: `libvclplug_genlo.so`, `gtk3lo`, `gtk4lo`, `kf6lo`, `qt6lo`.
   O `gtk4lo` existe, mas **o tema alvo do LibreOffice é o GTK 3** (`~/.config/gtk-3.0/gtk.css` -> `@import "omarchy.css"`).
-- **[doc]** `SAL_USE_VCLPLUGIN` escolhe o plugin (`gen`, `gtk3`, `gtk4`, `kf6`, `qt6`…); também via `soffice -env:SAL_USE_VCLPLUGIN=…`.
-  Confirmar o plugin ativo em _Ajuda > Sobre_ (linha "UI render" / "VCL: gtk3").
+- **[fonte `vcl/source/app/salplug.cxx`]** `SAL_USE_VCLPLUGIN` escolhe o plugin e é lido com `rtl::Bootstrap::get` (variável de
+  ambiente ou `soffice -env:SAL_USE_VCLPLUGIN=…`). Nomes: `gen`, `gtk3`, `gtk4`, `kf5`, `kf6`, `qt5`, `qt6`, `gtk3_kde5`, `svp` (headless);
+  `kde5` é apelido de `kf5`. Sem a variável, a autodetecção tenta `kf6`/`kf5`/`gtk3_kde5`/`gtk3`/`gen` conforme o desktop (nunca `gtk4`).
+- **[fonte `vcl/source/app/svapp.cxx`]** Confirmar o plugin ativo em _Ajuda > Sobre_: a linha **`VCL: gtk3`** é o plugin (toolkit);
+  **`UI render:`** é o renderizador (padrão ou Skia), não o plugin.
 - **[local]** Variáveis lidas pelo plugin gtk3: `SAL_FORCEDPI`, `SAL_NO_MOUSEGRABS`, `SAL_IGNOREXERRORS`, `SAL_NO_XINITTHREADS`.
   `SAL_FORCEDPI` altera o DPI e portanto as métricas em px do tema.
 - **[doc]** Tema/estilo vêm do GTK normal: `GTK_THEME`, `~/.config/gtk-3.0/{gtk.css,settings.ini}`; o GTK Inspector abre com
@@ -38,8 +42,13 @@ Complementa [omarchy-gtk-theme.md](omarchy-gtk-theme.md) (regras gerais de GTK 3
   Portanto o CSS do tema afeta o desenho; **o que o LibreOffice desenha por conta própria (documento, régua, miniaturas) não muda**.
 - **[local]** O plugin carrega CSS próprio via `gtk_css_provider_new/load_from_data`. Há trechos embutidos, entre eles um
   `.background { background-color: #… }` e um bloco que zera completamente `popover` (`opacity: 0; border/padding/margin: 0`).
-  **[inferido]** Esse bloco é para um widget auxiliar invisível; **não depender de `popover` para aparência dos menus do LO** e
-  não achar que o tema "falhou" nesse widget.
+  **[inferido]** Esse bloco é para um widget auxiliar invisível (a finalidade não foi localizada no fonte); **não depender de
+  `popover` para aparência dos menus do LO** e não achar que o tema "falhou" nesse widget.
+- **[fonte `vcl/unx/gtk3/gtkdata.cxx`, `CreateStyleProvider()`]** O provider embutido também define: `button.small-button`,
+  `toolbar.small-button button`, `box.small-button button` sem padding/min-size (botões pequenos, ex. _Exibir > Fontes de dados_);
+  `combobox.novertpad *.combo, box#combobox.novertpad *.combo` sem padding vertical (tdf#161662); e
+  `notebook.overflow > header.top > tabs > tab:checked { opacity: 0 }` (esconde a aba ativa indesejada dos notebooks de dois andares, tdf#122623).
+  São as regras que `omarchy-libreoffice.css` restaura (seção 8).
 - **[doc]** Diálogos e a sidebar do LibreOffice usam o sistema `weld` (arquivos `.ui` do GtkBuilder) sobre widgets GTK reais, então
   `GtkComboBox`, `GtkTreeView`, `GtkNotebook`, `GtkSpinButton`, etc. recebem o CSS do tema normalmente.
 - **[doc]** Barras de ferramentas e menus do LibreOffice dependem do modo de UI (`Ver > Barra de ferramentas`, variantes
@@ -107,19 +116,22 @@ broadwayd :78 & XDG_CONFIG_HOME=$(mktemp -d) GDK_BACKEND=broadway BROADWAY_DISPL
 - Teste: `tests/test_apply_parity.py` valida zero erros de parse do add-on em todas as fixtures.
 - **`vcl/ui/combobox.ui`:** os combos do LibreOffice (como fonte e tamanho) não usam o nó `combobox` do GTK, e sim `GtkBox` com `name="combobox"` (`box#combobox.linked`) contendo `entry.combo` + `button.combo` (`GtkToggleButton`) + `image#arrow`, e popup `window#gtk-combobox-popup-window`. Por isso `omarchy-libreoffice.css` espelha as regras de `combobox` para `box#combobox` (incluindo `border-left-width: 0` em todos os estados de `entry + button.combo`, `track` em `:disabled` e padding horizontal compacto em `toolbar box#combobox`).
 - **Barras e frames de opções:** `toolbar` mantém a hairline inferior (`border-bottom: 1px solid track`, com `menubar` sem borda para evitar linha parcial junto ao botão `✕` do `GtkSalMenu`); seções com `GtkFrame` `shadow-type="none"` usam `frame > border.flat` em `css/gtk3/10-surfaces.css` para não desenhar caixas apertadas em volta dos diálogos de Opções.
-- **`HighlightColor` / `HighlightTextColor` (Calc cabeçalhos ativos e seleções VCL):** **[local]** `GtkSalGraphics::updateSettings()` em `libvclplug_gtk3lo.so` consulta um `GtkWidgetPath` sintético (`gtk_widget_path_append_type(GTK_TYPE_TEXT_VIEW)` + classe `.view`, **sem** `object_name`, em `GTK_STATE_FLAG_SELECTED`) e descarta o canal alfa em `style_context_get_background_color()`. Se cair na regra genérica `.view:selected` (`accent_fill` + `accent`), vira `accent` opaco sobre `accent` opaco (texto invisível nos cabeçalhos de linha/coluna ativos do Calc). Por isso `libreoffice-gtk3.css` define `GtkTextView.view:selected, GtkTextView.view:focus:selected { background-color: {{accent}}; color: {{accent_fg}}; }` sem afetar `treeview.view:selected` nem `textview text selection`. O mesmo contexto em estado `NORMAL` define `FieldColor` (`field_bg`, pré-mistura opaca de `normal_fill` sobre `bg` para igualar a linha de entrada do Calc e o editor do Math ao `entry`) e em `INSENSITIVE` define `DarkShadowColor` (`dark_shadow`, suavizando as alças de `SplitWindow` no Math/Calc).
+- **`HighlightColor` / `HighlightTextColor` (Calc cabeçalhos ativos e seleções VCL):** **[local]** `GtkSalGraphics::updateSettings()` em `libvclplug_gtk3lo.so` consulta um `GtkWidgetPath` sintético (`gtk_widget_path_append_type(GTK_TYPE_TEXT_VIEW)` + classe `.view`, **sem** `object_name`, em `GTK_STATE_FLAG_SELECTED`) e descarta o canal alfa em `style_context_get_background_color()`. Se cair na regra genérica `.view:selected` (`accent_fill` + `accent`), vira `accent` opaco sobre `accent` opaco (texto invisível nos cabeçalhos de linha/coluna ativos do Calc). Por isso `libreoffice-gtk3.css` define `GtkTextView.view:selected, GtkTextView.view:focus:selected { background-color: {{highlight_bg}}; color: {{fg}}; }` (visual dos menus, ver seção 11) sem afetar `treeview.view:selected` nem `textview text selection`. O mesmo contexto em estado `NORMAL` define `FieldColor` (`field_bg`, pré-mistura opaca de `normal_fill` sobre `bg` para igualar a linha de entrada do Calc e o editor do Math ao `entry`) e em `INSENSITIVE` define `DarkShadowColor` (`dark_shadow`, suavizando as alças de `SplitWindow` no Math/Calc).
 - **Linha de entrada do Calc (`inputbar.ui`) e classes internas do LO:** `omarchy-libreoffice.css` restaura no final do arquivo as regras embutidas do `libvclplug_gtk3lo.so` que `PRIORITY_USER` sobrescrevia (`button.small-button` incluindo `.flat`/`:disabled`, `toolbar.small-button`, `combobox.novertpad`, `notebook.overflow`), zera `min-height`/`min-width` do slider em `scrolledwindow#monoborder scrollbar` (evitando que o `GtkScrolledWindow` estoure a altura de linha única do `ScInputBarGroup` e corte a borda inferior) e estiliza `scrolledwindow#monoborder.frame` com `field_bg` + `b_normal`/`b_hover`/`b_focus` para alinhar ao combobox `A1` sem halo interno. Toolbars inline da Sidebar (`toolbar.small-button`, `scrolledwindow viewport toolbar`) ficam sem borda/padding, `button.image-button.popup:not(.small-button)` alinha o `⋮` do Start Center ao `cbFilter` sem quebrar `hfmenubutton.ui`, o popup `window#gtk-combobox-popup-window treeview.view` evita `:focus` (que tingia toda a lista), `box#combobox` usa `b_normal`/`b_hover`/`b_focus` completos (com `border-image: none` em `:disabled`), e ícones desabilitados em `toolbutton` recebem `opacity: 0.4`.
 
 ## 9. Central de início (perfil do LibreOffice, não CSS)
 
-- **[local]** A área de miniaturas/documentos recentes da Central de início é pintada com `StartCenterThumbnailsBackgroundColor` /
-  `StartCenterThumbnailsTextColor` (`/org.openoffice.Office.Common/Help/StartCenter`, padrão `#666666` / `#eeeeee`), que o CSS GTK não alcança.
+- **[local `share/registry/main.xcd` + fonte `sfx2/source/control/recentdocsview.cxx`, `UpdateColors()`]** A área de miniaturas/documentos
+  recentes da Central de início é pintada com `StartCenterThumbnailsBackgroundColor` / `StartCenterThumbnailsTextColor`
+  (`/org.openoffice.Office.Common/Help/StartCenter`, `xs:int`, padrão `#666666` / `#eeeeee`), que o CSS GTK não alcança.
 - `omarchy_gtk/libreoffice.py` grava essas duas chaves em `~/.config/libreoffice/4/user/registrymodifications.xcu` com `background`/`foreground`
   da paleta, **só com o LibreOffice fechado** (ele regrava o arquivo ao sair). `.lock` + processo `soffice.bin` = aberto; `.lock` órfão é ignorado.
 - Backup único em `registrymodifications.xcu.omarchy-gtk.bak`; o que foi gravado fica em `$XDG_STATE_HOME/omarchy-gtk/libreoffice-startcenter.json`.
   `--uninstall` remove só as chaves que ainda têm o valor gravado pela ferramenta. `--status` mostra a linha `LO colors`.
 - O watcher observa o diretório do perfil e reaplica quando o `.lock` some (LO fechou), então uma troca de tema com o LO aberto é aplicada ao fechar.
-- **Limite:** o realce das miniaturas (seleção e hover) tem raio fixo de 5 px no código (`THUMBNAILVIEW_ITEM_CORNER` em `sfx2`) e não segue o `radius` do tema. As cores vêm de `HighlightColor`, com o hover em 25% de transparência.
+- **Limite [fonte `include/sfx2/thumbnailviewitem.hxx`, `thumbnailviewitem.cxx`]:** o realce das miniaturas (seleção e hover) tem raio fixo de
+  5 px (`THUMBNAILVIEW_ITEM_CORNER = 5`) e não segue o `radius` do tema. As cores vêm de `HighlightColor`; o hover usa **75% de transparência
+  (25% opaco)**: fixo em `recentdocsview.cxx` (`mfHighlightTransparence = 0.75`) e, nas demais `ThumbnailView`, `TransparentSelectionPercent` (padrão 75).
 
 ## 10. Barra lateral: títulos de painel
 
@@ -131,15 +143,23 @@ broadwayd :78 & XDG_CONFIG_HOME=$(mktemp -d) GDK_BACKEND=broadway BROADWAY_DISPL
 ## 11. Seleção e popups iguais aos menus
 
 - **[fonte `vcl/unx/gtk3/salnativewidgets-gtk.cxx`]** `HighlightColor`, `AccentColor`, `MenuHighlightColor`, `ListBoxWindowHighlightColor` e
-  `HighlightTextColor` saem todos de `GtkTextView.view:selected`. Eles pintam os cabeçalhos ativos do Calc (`CALCCELLFOCUS` = `AccentColor`), as miniaturas
-  da Central de início, as pré-visualizações de estilos e fontes (`svtools/source/control/ctrlbox.cxx`, `DrawPreview`) e a seleção de texto no documento
-  (a 25%, `optionsdrawinglayer.cxx`).
+  `HighlightTextColor` saem todos de `GtkTextView.view:selected`. Onde aparecem:
+    - Cabeçalhos ativos do Calc: `sc/source/ui/view/hdrcont.cxx` usa `svtools::CALCCELLFOCUS`, cujo padrão automático é `AccentColor`
+      (`svtools/source/config/colorcfg.cxx`, `GetDefaultColor`). Se o usuário fixou uma cor em _Ferramentas > Opções > Cores da aplicação_, ela vence o tema.
+    - Miniaturas da Central de início (seção 9).
+    - Pré-visualizações de estilos e fontes (`svtools/source/control/ctrlbox.cxx`, `DrawPreview`): o item selecionado usa `HighlightTextColor` no texto;
+      o fundo do realce é pintado pelo widget.
+    - Seleção no documento (`svtools/source/config/optionsdrawinglayer.cxx`): `HighlightColor` com `TransparentSelectionPercent` (padrão 75% de
+      transparência, ou seja 25% opaco, limitado a 10–90) e luminância limitada por `SelectionMaximumLuminancePercent` (padrão 70).
 - Decisão do usuário: **tudo no visual dos menus**. `highlight_bg` é o `accent` a 18% pré-misturado sobre `bg` (o LO descarta o alfa), com texto `fg`.
   O custo aceito é que a seleção de texto no documento fica cinza-azulada sobre a página branca. Não voltar a usar `accent` sólido + `accent_fg`.
 - **Popups de combo (`window#gtk-combobox-popup-window`) espelham `menu`/`menuitem`:** linhas de `popupRowHeight`, texto no recuo do menuitem
   (`sm + controlPaddingX`, menos os 2px de `xpad`), hover e seleção `accent_fill` + `popup_fg` sem negrito, realce recuado `sm` via `box-shadow` inset
   (linhas de treeview não têm margin) e respiro vertical na lista.
-- **[fonte `gtkinst.cxx`, `get_popup_height`]** O LO dimensiona o popup como `linhas × altura do renderer + vertical-separator × (linhas + 1)`
-  com `gtk_widget_set_size_request`. Padding de célula no CSS **não** entra nessa conta e faz aparecer barra de rolagem até com 3 itens. Por isso a
+- **[fonte `vcl/unx/gtk3/gtkinst.cxx`, `GtkInstanceComboBox::get_popup_height` + `get_height_rows`]** O LO dimensiona o popup como
+  `linhas × altura do renderer + vertical-separator × (linhas + 1)` (`get_height_rows`, só GTK 3). A altura do renderer é a maior
+  `gtk_cell_renderer_get_preferred_height` das colunas (`get_height_row`) e o separador é a style property `-GtkTreeView-vertical-separator`
+  (padrão 2, `get_height_row_separator`). O tamanho é aplicado com `gtk_widget_set_size_request` em `menu_toggled()`; o número de linhas é limitado
+  por `GetListBoxMaximumLineCount()`. Padding de célula no CSS **não** entra nessa conta e faz aparecer barra de rolagem até com 3 itens. Por isso a
   altura da linha vem de `-GtkTreeView-vertical-separator` (`_popup_row_spacing` em `css.py`), e o respiro da lista (`padding` do `scrolledwindow`) mais
   a borda de 1px cabem no separador extra.
