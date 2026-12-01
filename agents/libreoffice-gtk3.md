@@ -195,5 +195,12 @@ broadwayd :78 & XDG_CONFIG_HOME=$(mktemp -d) GDK_BACKEND=broadway BROADWAY_DISPL
 - **Linha dupla em listas com moldura + separador** (`svx/ui/colorwindow.ui`, paletas de cor): `scrolledwindow.frame + separator.horizontal` fica
   transparente (a moldura já divide). A moldura de canto reto "colada" ao botão nos popups de barra de ferramentas (Tabela, Cor) é desenhada pelo
   VCL com `ShadowColor` (fundo ±64 de luminância, `updateSettings`): não é CSS.
+- **Botões com conteúdo próprio no documento** (cabeçalho/rodapé, quebra de página, controle de conteúdo, desafixar tabela, menu de
+  comentário): `weld::Button::set_custom_button` pinta o conteúdo como `* { background-image: url(png); border-radius: 0; border-width: 0 }`
+  em prioridade APPLICATION (`WidgetBackground::use_custom_content` em `gtkinst.cxx`). Nosso CSS é USER: qualquer `background-image` nesses botões
+  apaga o conteúdo e sobra uma pílula vazia. Por isso o reset dos gradientes do Adwaita fica numa única regra sem estado em `20-buttons.css` que
+  exclui botões flat sem filho (sem `.text-button`/`.image-button`) e `button.small-button.popup.flat`. O GTK 3 não aceita `:not()` composto, nem
+  `:empty`/`:has()`, e o caminho até eles (`fixed > scrolledwindow > viewport > grid`) não tem classe nem nome. Teste:
+  `tests/gtk3_lo_custom_buttons.py` (botões reais dos `.ui` + provedor igual ao do LO; e botões comuns sem gradiente do Adwaita).
 - **Teste:** `tests/gtk3_vcl_contexts.py` reconstrói todos os contextos (paridade com o fonte), acusa vazamentos do Adwaita em todos os
   estados e deriva as `StyleSettings`; `LibreOfficeVclContextTests` cobre 4 temas (claros e escuros) e exige `HelpColor` opaco e contrastes ≥ 4,5.

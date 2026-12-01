@@ -1465,6 +1465,48 @@ class LibreOfficeStartCenterTests(unittest.TestCase):
         self.assertEqual(self.xcu.read_text(), changed)
 
 
+class LibreOfficeCustomButtonTests(unittest.TestCase):
+    """In-document buttons whose content LibreOffice paints as a background-image (tests/gtk3_lo_custom_buttons.py)."""
+
+    def test_custom_content_shows_and_ordinary_buttons_keep_the_reset(self) -> None:
+        broadwayd = shutil.which("broadwayd")
+        if not broadwayd:
+            self.skipTest("needs broadwayd")
+        if not Path("/usr/lib/libreoffice/share/config/soffice.cfg/modules/swriter/ui/hfmenubutton.ui").exists():
+            self.skipTest("needs LibreOffice's .ui files")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            display = f":{21000 + os.getpid() % 9000}"
+            server = subprocess.Popen([broadwayd, display], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                time.sleep(0.5)
+                (tmp_path / "config").mkdir()
+                env = {**os.environ, "GDK_BACKEND": "broadway", "BROADWAY_DISPLAY": display, "XDG_CONFIG_HOME": str(tmp_path / "config")}
+                for theme, mode in (("tokyo-night", "dark"), ("catppuccin-latte", "light")):
+                    with theme_env(FIXTURES_DIR / theme, 6):
+                        st = tokens.resolve_state()
+                        full_css = "\n".join((css.generate_gtk3_css(st), css.generate_libreoffice_css(st), css.generate_xdg_portal_css(st)))
+                    css_file = tmp_path / f"{theme}.css"
+                    css_file.write_text(full_css, encoding="utf-8")
+                    proc = subprocess.run(
+                        [sys.executable, "-I", str(ROOT / "tests/gtk3_lo_custom_buttons.py"), str(css_file), mode, str(tmp_path)],
+                        env=env, capture_output=True, text=True, timeout=120,
+                    )
+                    self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
+                    out = json.loads(proc.stdout)
+                    with self.subTest(theme=theme):
+                        self.assertTrue(out["custom"])
+                        for button, states in out["custom"].items():
+                            for state, shown in states.items():
+                                self.assertTrue(shown, f"{button} {state}: LibreOffice's content blanked by the theme")
+                        for button, states in out["ordinary"].items():
+                            for state, same in states.items():
+                                self.assertTrue(same, f"{button} {state}: Adwaita's gradient shows through")
+            finally:
+                server.terminate()
+                server.wait(timeout=5)
+
+
 class LibreOfficeVclContextTests(unittest.TestCase):
     """LibreOffice's own native drawing and system colors (tests/gtk3_vcl_contexts.py rebuilds its synthetic style paths)."""
 
