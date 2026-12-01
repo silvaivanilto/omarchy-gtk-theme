@@ -1,11 +1,13 @@
-"""GTK 4, GTK 3 and app-specific CSS generators backed by css/ templates."""
+"""GTK 4, GTK 3 and app-specific CSS generators backed by the css/ templates."""
 
 from __future__ import annotations
 
+import math
 import re
 from pathlib import Path
 
 from omarchy_gtk.tokens import (
+    RGBA,
     _line_height_px,
     _round_half_up,
     contrast_fg,
@@ -18,6 +20,44 @@ from omarchy_gtk.tokens import (
 
 CSS_DIR = Path(__file__).resolve().parent.parent / "css"
 _TPL_RE = re.compile(r"\{\{(\w+)\}\}")
+_NO_BORDER = {"color": "#00000000", "widths": [0, 0, 0, 0], "gradient": None}
+_CONTROL_STATES = ("normal", "hover", "focus", "selected")
+_LO_TOOLBUTTONS = (
+    "toolbutton > button",
+    "toolbutton > button.flat",
+    "toolbutton > box > button",
+    "toolbutton > box > button.toggle",
+)
+_LO_TOOLBUTTON_STATES = {
+    "base": "",
+    "hover": ":hover",
+    "focus": ":focus",
+    "checked": ":checked",
+    "checked_hover": ":checked:hover",
+    "checked_focus": ":checked:focus",
+    "active": ":active",
+    "checked_active": ":checked:active",
+    "disabled": ":disabled",
+}
+
+
+# ---------------------------------------------------------------------------
+# Small helpers
+# ---------------------------------------------------------------------------
+
+
+def css_color(hex_str: str) -> str:
+    """`#rrggbbaa` token -> CSS `rgba()`."""
+    return rgba_css(parse_hex_rgba(hex_str))
+
+
+def _chrome_bg(bg: RGBA, opaque: str) -> str:
+    """Chrome surfaces stay transparent over a translucent window background."""
+    return "transparent" if bg[3] < 0.999 else opaque
+
+
+def _font_family(tk: dict) -> str:
+    return (tk["font"].get("resolvedFamily") or "monospace").replace('"', '\\"')
 
 
 def border_is_none(b: dict) -> bool:
@@ -33,27 +73,22 @@ def border_with_width(b: dict, w: float) -> dict:
 
 
 def border_reserve(specs: list[dict]) -> list[float]:
+    """Per-side maximum width across states, so state changes never relayout."""
     return [max(float(s.get("widths", [0, 0, 0, 0])[i]) for s in specs) for i in range(4)]
 
 
-def _border_decl(
-    b: dict,
-    reserve: list[float] | None,
-    allow_gradient: bool = True,
-    var_name: str | None = None,
-) -> str:
-    """Format CSS border declarations for GTK 4 (via CSS vars) or GTK 3 (inline rgba)."""
+def _border_decl(b: dict, reserve: list[float] | None, allow_gradient: bool = True, var_name: str | None = None) -> str:
+    """CSS border declarations: through `--var_name` CSS variables (GTK 4) or inline `rgba()` (GTK 3)."""
     bw = [float(x) for x in b.get("widths", [0, 0, 0, 0])]
     w = [max(reserve[i], bw[i]) if reserve else bw[i] for i in range(4)]
     out = f"border-style: solid; border-width: {w[0]:g}px {w[1]:g}px {w[2]:g}px {w[3]:g}px; "
     if border_is_none(b):
         return out + "border-color: transparent; border-image: none;"
-    col_css = f"var(--{var_name})" if var_name else rgba_css(parse_hex_rgba(b["color"]))
+    col_css = f"var(--{var_name})" if var_name else css_color(b["color"])
     grad = b.get("gradient")
     if allow_gradient and grad and len(grad.get("colors", [])) > 1:
         stops = ", ".join(
-            f"var(--{var_name}-{i})" if var_name else rgba_css(parse_hex_rgba(c))
-            for i, c in enumerate(grad["colors"])
+            f"var(--{var_name}-{i})" if var_name else css_color(c) for i, c in enumerate(grad["colors"])
         )
         out += f"border-color: {col_css}; border-image: linear-gradient({grad['angle'] + 90:g}deg, {stops}) 1; "
         if reserve:
@@ -65,21 +100,60 @@ def _border_decl(
     return out + f"border-color: {col_css}; border-image: none;"
 
 
-def border_decl_gtk4(b: dict, var_name: str, reserve: list[float] | None, allow_gradient: bool = True) -> str:
-    return _border_decl(b, reserve, allow_gradient=allow_gradient, var_name=var_name)
-
-
-def _border_decl_gtk3(b: dict, reserve: list[float] | None, allow_gradient: bool = True) -> str:
-    return _border_decl(b, reserve, allow_gradient=allow_gradient, var_name=None)
-
-
 def border_vars(name: str, b: dict, allow_gradient: bool = True) -> list[str]:
-    lines = [f"  --{name}: {rgba_css(parse_hex_rgba(b['color']))};"]
+    lines = [f"  --{name}: {css_color(b['color'])};"]
     grad = b.get("gradient")
     if allow_gradient and grad and len(grad.get("colors", [])) > 1:
-        for i, stop in enumerate(grad["colors"]):
-            lines.append(f"  --{name}-{i}: {rgba_css(parse_hex_rgba(stop))};")
+        lines += [f"  --{name}-{i}: {css_color(stop)};" for i, stop in enumerate(grad["colors"])]
     return lines
+
+
+def _control_borders(tk: dict, gtk4: bool) -> tuple[list[float], dict[str, str]]:
+    """Reserved widths and the `b_*` border declarations shared by every control template."""
+    ctrl = tk["controls"]
+    reserve = border_reserve([ctrl[k]["border"] for k in _CONTROL_STATES])
+    allow_grad = int(tk["radius"]) <= 0
+    normal = ctrl["normal"]["border"]
+
+    def var(name: str) -> str | None:
+        return name if gtk4 else None
+
+    return reserve, {
+        "b_normal": _border_decl(normal, reserve, allow_grad, var("om-normal-border")),
+        "b_hover": _border_decl(ctrl["hover"]["border"], reserve, allow_grad, var("om-hover-border")),
+        "b_focus": _border_decl(ctrl["focus"]["border"], reserve, allow_grad, var("om-focus-border")),
+        "b_none": _border_decl(_NO_BORDER, reserve, False, var("om-normal-border")),
+        "b_popup_thin": _border_decl(border_with_width(normal, 1), None, False, var("om-normal-border")),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Templates
+# ---------------------------------------------------------------------------
+
+
+def _render_template(text: str, ctx: dict[str, object]) -> str:
+    return _TPL_RE.sub(lambda m: str(ctx[m.group(1)]), text)
+
+
+def _render_css_dir(subdir: str, ctx: dict[str, object]) -> str:
+    parts = [path.read_text(encoding="utf-8") for path in sorted((CSS_DIR / subdir).glob("*.css"))]
+    return _render_template("\n".join(parts), ctx)
+
+
+def _render_css_file(rel_path: str, ctx: dict[str, object]) -> str:
+    return _render_template((CSS_DIR / rel_path).read_text(encoding="utf-8"), ctx)
+
+
+def _adwaita_vars(chrome_bg: str, bg_zero: str) -> list[str]:
+    """libadwaita named colors mapped onto the --om-* tokens (`css/gtk4-adwaita-vars.css`)."""
+    text = _render_css_file("gtk4-adwaita-vars.css", {"chrome_bg": chrome_bg, "bg_zero": bg_zero})
+    return [line for line in text.splitlines() if line and not line.startswith("/*")]
+
+
+# ---------------------------------------------------------------------------
+# Derived values
+# ---------------------------------------------------------------------------
 
 
 def _control_metrics(tk: dict) -> dict[str, int]:
@@ -88,7 +162,10 @@ def _control_metrics(tk: dict) -> dict[str, int]:
     f = tk["font"]
     R = max(0, int(tk["radius"]))
     fam = f.get("resolvedFamily") or "monospace"
-    space = lambda px: 0 if px <= 0 else max(1, _round_half_up(px * float(s["scale"])))
+
+    def space(px: int) -> int:
+        return 0 if px <= 0 else max(1, _round_half_up(px * float(s["scale"])))
+
     track_h = max(22, _round_half_up(s["controlHeight"] * 0.55))
     knob = max(6, _round_half_up(track_h * 0.72))
     slider_track = max(4, _round_half_up(s["controlHeight"] * 0.11))
@@ -117,29 +194,21 @@ def _control_metrics(tk: dict) -> dict[str, int]:
     }
 
 
-def _render_template(text: str, ctx: dict[str, object]) -> str:
-    return _TPL_RE.sub(lambda m: str(ctx[m.group(1)]), text)
-
-
-def _render_css_dir(subdir: str, ctx: dict[str, object]) -> str:
-    parts = [path.read_text(encoding="utf-8") for path in sorted((CSS_DIR / subdir).glob("*.css"))]
-    return _render_template("\n".join(parts), ctx)
-
-
-def _render_css_file(rel_path: str, ctx: dict[str, object]) -> str:
-    return _render_template((CSS_DIR / rel_path).read_text(encoding="utf-8"), ctx)
+def _popup_row_spacing(row_height: int, font_px: int, list_pad: int) -> dict[str, int]:
+    """Combo popup rows as tall as a menuitem: the text cell is ~1.25x the font plus CellRendererText's 2px ypad
+    on each side, and the treeview vertical separator makes up the rest."""
+    sep = max(2, row_height - (math.ceil(font_px * 1.25) + 4))
+    # LibreOffice adds one extra separator to the popup height; it must also hold the list inset and the 1px popup border.
+    return {"pop_row_sep": sep, "pop_list_pad_y": max(0, min(list_pad, (sep - 2) // 2))}
 
 
 def _derived_chrome_colors(tk: dict) -> dict[str, str]:
-    """Compute mode-aware soft foreground tones and WCAG-checked contrast foregrounds."""
+    """Mode-aware soft foreground tones and WCAG-checked contrast foregrounds."""
     pal = tk["palette"]
     is_dark = tk["mode"] != "light"
-    fg = parse_hex_rgba(pal["foreground"])
-    bg = parse_hex_rgba(pal["background"])
-    ac = parse_hex_rgba(pal["accent"])
-    ur = parse_hex_rgba(pal["urgent"])
-    su = parse_hex_rgba(pal["success"])
-    wa = parse_hex_rgba(pal["warning"])
+    fg, bg, ac, ur, su, wa = (
+        parse_hex_rgba(pal[k]) for k in ("foreground", "background", "accent", "urgent", "success", "warning")
+    )
     knob_off = darker_color(fg, 1.25) if is_dark else mix_color(fg, bg, 0.30)
     chevron = darker_color(fg, 1.2) if is_dark else mix_color(fg, bg, 0.25)
     return {
@@ -158,24 +227,23 @@ def _derived_chrome_colors(tk: dict) -> dict[str, str]:
 
 def _shared_css_ctx(
     tk: dict,
-    fam: str,
     chrome_bg: str,
     m: dict[str, int],
     reserve: list[float],
     nb: int,
     borders: dict[str, str],
 ) -> dict[str, object]:
-    """Build the common token/metric/border placeholder context shared by GTK 3 and GTK 4."""
+    """Placeholder context shared by the GTK 3 and GTK 4 templates."""
     f = tk["font"]
     s = tk["spacing"]
     R = max(0, int(tk["radius"]))
     r = min(4, R)
+    fam = _font_family(tk)
     slider_track, slider_knob, ring = m["slider_track"], m["slider_knob"], m["ring"]
-    font_stack = "monospace" if fam == "monospace" else f'"{fam}", monospace'
     return {
         "R": R,
         "r": r,
-        "font_stack": font_stack,
+        "font_stack": "monospace" if fam == "monospace" else f'"{fam}", monospace',
         "chrome_bg": chrome_bg,
         "f_body": f["body"],
         "f_bodySmall": f["bodySmall"],
@@ -224,156 +292,196 @@ def _shared_css_ctx(
     }
 
 
+# ---------------------------------------------------------------------------
+# Generators
+# ---------------------------------------------------------------------------
+
+
 def generate_gtk4_css(state: dict) -> str:
-    """Clean Omarchy GTK 4 / libadwaita CSS built from scratch by semantic layer."""
+    """GTK 4 / libadwaita CSS: `:root` token variables followed by the `css/gtk4/` layers."""
     tk = state["tokens"]
     pal = tk["palette"]
     roles = tk["roles"]
     ctrl = tk["controls"]
     surf = tk["surfaces"]
-    f = tk["font"]
     R = max(0, int(tk["radius"]))
-    theme_name = state.get("theme", "custom")
-    fam = (f.get("resolvedFamily") or "monospace").replace('"', '\\"')
-
+    allow_grad = R == 0
     fg = parse_hex_rgba(pal["foreground"])
     bg = parse_hex_rgba(pal["background"])
-    urgent = parse_hex_rgba(pal["urgent"])
-    bg_zero = rgba_css(bg, 0.0)
+    chrome_bg = _chrome_bg(bg, "var(--om-bg)")
     derived = _derived_chrome_colors(tk)
+    selected_border = ctrl["selected"]["border"]
+    no_selected_border = border_is_none(selected_border)
 
-    bg_translucent = bg[3] < 0.999
-    chrome_bg = "transparent" if bg_translucent else "var(--om-bg)"
+    def var(name: str, value: str) -> str:
+        return f"  --{name}: {value};"
 
-    allow_grad = R == 0
     vars_lines = [
-        f"  --om-fg: {rgba_css(fg)};",
-        f"  --om-bg: {rgba_css(bg)};",
-        f"  --om-accent: {rgba_css(parse_hex_rgba(pal['accent']))};",
-        f"  --om-accent-hover: {derived['accent_hover']};",
-        f"  --om-accent-fg: {derived['accent_fg']};",
-        f"  --om-urgent: {rgba_css(urgent)};",
-        f"  --om-urgent-fg: {derived['urgent_fg']};",
-        f"  --om-success: {rgba_css(parse_hex_rgba(pal['success']))};",
-        f"  --om-success-fg: {derived['success_fg']};",
-        f"  --om-warning: {rgba_css(parse_hex_rgba(pal['warning']))};",
-        f"  --om-warning-fg: {derived['warning_fg']};",
-        f"  --om-dim: {rgba_css(parse_hex_rgba(roles['textDim']))};",
-        f"  --om-faint: {rgba_css(parse_hex_rgba(roles['textFaint']))};",
-        f"  --om-track: {rgba_css(parse_hex_rgba(roles['track']))};",
-        f"  --om-scrim: {rgba_css(parse_hex_rgba(roles['scrim']))};",
-        f"  --om-normal-fill: {rgba_css(parse_hex_rgba(ctrl['normal']['fill']))};",
-        *border_vars("om-normal-border", ctrl["normal"]["border"], allow_gradient=allow_grad),
-        f"  --om-hover-fill: {rgba_css(parse_hex_rgba(ctrl['hover']['fill']))};",
-        *border_vars("om-hover-border", ctrl["hover"]["border"], allow_gradient=allow_grad),
-        f"  --om-hover-text: {rgba_css(parse_hex_rgba(ctrl['hover']['text']))};",
-        f"  --om-focus-fill: {rgba_css(parse_hex_rgba(ctrl['focus']['fill']))};",
-        *border_vars("om-focus-border", ctrl["focus"]["border"], allow_gradient=allow_grad),
-        f"  --om-selected-fill: {rgba_css(parse_hex_rgba(ctrl['selected']['fill']))};",
-        *([] if border_is_none(ctrl["selected"]["border"]) else border_vars("om-selected-border", ctrl["selected"]["border"], allow_gradient=allow_grad)),
-        f"  --om-selected-text: {rgba_css(parse_hex_rgba(ctrl['selected']['text']))};",
-        f"  --om-pressed: {rgba_css(parse_hex_rgba(ctrl['pressed']['fill']))};",
-        f"  --om-selection: {rgba_css(parse_hex_rgba(ctrl['selection']['fill']))};",
-        f"  --om-popup-bg: {rgba_css(parse_hex_rgba(surf['popups']['background']))};",
-        f"  --om-popup-fg: {rgba_css(parse_hex_rgba(surf['popups']['text']))};",
-        f"  --om-menu-bg: {rgba_css(parse_hex_rgba(surf['menu']['background']))};",
-        f"  --om-menu-fg: {rgba_css(parse_hex_rgba(surf['menu']['text']))};",
-        f"  --om-tooltip-bg: {rgba_css(parse_hex_rgba(surf['tooltip']['background']))};",
-        f"  --om-tooltip-fg: {rgba_css(parse_hex_rgba(surf['tooltip']['text']))};",
-        f"  --om-knob-off: {derived['knob_off']};",
-        f"  --om-chevron: {derived['chevron']};",
-        f"  --om-urgent-fill: {derived['urgent_fill']};",
-        f"  --om-urgent-border: {derived['urgent_border']};",
-        f"  --om-accent-fill: {derived['accent_fill']};",
-        "  --disabled-opacity: 100%;",
-        "  --window-bg-color: var(--om-bg);",
-        "  --window-fg-color: var(--om-fg);",
-        f"  --view-bg-color: {chrome_bg};",
-        "  --view-fg-color: var(--om-fg);",
-        f"  --headerbar-bg-color: {chrome_bg};",
-        "  --headerbar-fg-color: var(--om-fg);",
-        f"  --headerbar-backdrop-color: {chrome_bg};",
-        "  --headerbar-border-color: var(--om-track);",
-        f"  --headerbar-shade-color: {bg_zero};",
-        f"  --headerbar-darker-shade-color: {bg_zero};",
-        f"  --sidebar-bg-color: {chrome_bg};",
-        "  --sidebar-fg-color: var(--om-fg);",
-        f"  --sidebar-backdrop-color: {chrome_bg};",
-        "  --sidebar-border-color: var(--om-track);",
-        f"  --sidebar-shade-color: {bg_zero};",
-        f"  --secondary-sidebar-bg-color: {chrome_bg};",
-        "  --secondary-sidebar-fg-color: var(--om-fg);",
-        f"  --secondary-sidebar-backdrop-color: {chrome_bg};",
-        "  --secondary-sidebar-border-color: var(--om-track);",
-        f"  --secondary-sidebar-shade-color: {bg_zero};",
-        "  --card-bg-color: var(--om-normal-fill);",
-        "  --card-fg-color: var(--om-fg);",
-        f"  --card-shade-color: {bg_zero};",
-        "  --dialog-bg-color: var(--om-bg);",
-        "  --dialog-fg-color: var(--om-fg);",
-        "  --popover-bg-color: var(--om-popup-bg);",
-        "  --popover-fg-color: var(--om-popup-fg);",
-        f"  --popover-shade-color: {bg_zero};",
-        "  --overview-bg-color: var(--om-bg);",
-        "  --overview-fg-color: var(--om-fg);",
-        "  --thumbnail-bg-color: var(--om-bg);",
-        "  --thumbnail-fg-color: var(--om-fg);",
-        f"  --shade-color: {bg_zero};",
-        "  --scrollbar-outline-color: var(--om-bg);",
-        "  --border-color: var(--om-normal-border);",
-        "  --accent-color: var(--om-accent);",
-        "  --accent-bg-color: var(--om-accent);",
-        "  --accent-fg-color: var(--om-accent-fg);",
-        "  --destructive-color: var(--om-urgent);",
-        "  --destructive-bg-color: var(--om-urgent);",
-        "  --destructive-fg-color: var(--om-urgent-fg);",
-        "  --success-color: var(--om-success);",
-        "  --success-bg-color: var(--om-success);",
-        "  --success-fg-color: var(--om-success-fg);",
-        "  --warning-color: var(--om-warning);",
-        "  --warning-bg-color: var(--om-warning);",
-        "  --warning-fg-color: var(--om-warning-fg);",
-        "  --error-color: var(--om-urgent);",
-        "  --error-bg-color: var(--om-urgent);",
-        "  --error-fg-color: var(--om-urgent-fg);",
-        "  --active-toggle-bg-color: var(--om-selected-fill);",
-        "  --active-toggle-fg-color: var(--om-selected-text);",
-        "  --slider-border-color: var(--om-bg);",
+        var("om-fg", rgba_css(fg)),
+        var("om-bg", rgba_css(bg)),
+        var("om-accent", css_color(pal["accent"])),
+        var("om-accent-hover", derived["accent_hover"]),
+        var("om-accent-fg", derived["accent_fg"]),
+        var("om-urgent", css_color(pal["urgent"])),
+        var("om-urgent-fg", derived["urgent_fg"]),
+        var("om-success", css_color(pal["success"])),
+        var("om-success-fg", derived["success_fg"]),
+        var("om-warning", css_color(pal["warning"])),
+        var("om-warning-fg", derived["warning_fg"]),
+        var("om-dim", css_color(roles["textDim"])),
+        var("om-faint", css_color(roles["textFaint"])),
+        var("om-track", css_color(roles["track"])),
+        var("om-scrim", css_color(roles["scrim"])),
+        var("om-normal-fill", css_color(ctrl["normal"]["fill"])),
+        *border_vars("om-normal-border", ctrl["normal"]["border"], allow_grad),
+        var("om-hover-fill", css_color(ctrl["hover"]["fill"])),
+        *border_vars("om-hover-border", ctrl["hover"]["border"], allow_grad),
+        var("om-hover-text", css_color(ctrl["hover"]["text"])),
+        var("om-focus-fill", css_color(ctrl["focus"]["fill"])),
+        *border_vars("om-focus-border", ctrl["focus"]["border"], allow_grad),
+        var("om-selected-fill", css_color(ctrl["selected"]["fill"])),
+        *([] if no_selected_border else border_vars("om-selected-border", selected_border, allow_grad)),
+        var("om-selected-text", css_color(ctrl["selected"]["text"])),
+        var("om-pressed", css_color(ctrl["pressed"]["fill"])),
+        var("om-selection", css_color(ctrl["selection"]["fill"])),
+        var("om-popup-bg", css_color(surf["popups"]["background"])),
+        var("om-popup-fg", css_color(surf["popups"]["text"])),
+        var("om-menu-bg", css_color(surf["menu"]["background"])),
+        var("om-menu-fg", css_color(surf["menu"]["text"])),
+        var("om-tooltip-bg", css_color(surf["tooltip"]["background"])),
+        var("om-tooltip-fg", css_color(surf["tooltip"]["text"])),
+        var("om-knob-off", derived["knob_off"]),
+        var("om-chevron", derived["chevron"]),
+        var("om-urgent-fill", derived["urgent_fill"]),
+        var("om-urgent-border", derived["urgent_border"]),
+        var("om-accent-fill", derived["accent_fill"]),
+        *_adwaita_vars(chrome_bg, rgba_css(bg, 0.0)),
     ]
 
-    reserve = border_reserve([ctrl["normal"]["border"], ctrl["hover"]["border"], ctrl["focus"]["border"], ctrl["selected"]["border"]])
-    b_normal = border_decl_gtk4(ctrl["normal"]["border"], "om-normal-border", reserve, allow_gradient=allow_grad)
-    b_hover = border_decl_gtk4(ctrl["hover"]["border"], "om-hover-border", reserve, allow_gradient=allow_grad)
-    b_focus = border_decl_gtk4(ctrl["focus"]["border"], "om-focus-border", reserve, allow_gradient=allow_grad)
-    b_none = border_decl_gtk4({"color": "#00000000", "widths": [0, 0, 0, 0], "gradient": None}, "om-normal-border", reserve, allow_gradient=False)
-    nb = _round_half_up(ctrl["normal"]["border"]["widths"][0])
-    b_popup_thin = border_decl_gtk4(border_with_width(ctrl["normal"]["border"], 1), "om-normal-border", None, allow_gradient=False)
-    tip_b = border_with_width(ctrl["normal"]["border"], max(1, _round_half_up(border_max(ctrl["normal"]["border"]))))
-    b_tip = border_decl_gtk4(tip_b, "om-normal-border", None, allow_gradient=False)
-    b_dialog = border_decl_gtk4(ctrl["normal"]["border"], "om-normal-border", None, allow_gradient=allow_grad)
-
+    normal_border = ctrl["normal"]["border"]
+    reserve, borders = _control_borders(tk, gtk4=True)
+    tip_border = border_with_width(normal_border, max(1, _round_half_up(border_max(normal_border))))
+    borders["b_tip"] = _border_decl(tip_border, None, False, "om-normal-border")
+    borders["b_dialog"] = _border_decl(normal_border, None, allow_grad, "om-normal-border")
+    nb = _round_half_up(normal_border["widths"][0])
     m = _control_metrics(tk)
-    borders = {
-        "b_normal": b_normal,
-        "b_hover": b_hover,
-        "b_focus": b_focus,
-        "b_none": b_none,
-        "b_popup_thin": b_popup_thin,
-        "b_tip": b_tip,
-        "b_dialog": b_dialog,
-    }
     ctx = {
-        **_shared_css_ctx(tk, fam, chrome_bg, m, reserve, nb, borders),
+        **_shared_css_ctx(tk, chrome_bg, m, reserve, nb, borders),
         "sw_track_w": max(0, m["track_w"] - 2 * nb),
         "sw_track_h": max(0, m["track_h"] - 2 * nb),
         "sw_knob_margin": max(0, m["knob_inset"] - nb),
-        "sel_border_css": "transparent" if border_is_none(ctrl["selected"]["border"]) else "var(--om-selected-border)",
+        "sel_border_css": "transparent" if no_selected_border else "var(--om-selected-border)",
         "chk_size": max(0, m["box"] - 2 * nb),
         "chk_icon_size": _round_half_up(m["box"] * 0.85),
-        "chk_border_css": "var(--om-normal-border)" if border_is_none(ctrl["selected"]["border"]) else "var(--om-selected-border)",
+        "chk_border_css": "var(--om-normal-border)" if no_selected_border else "var(--om-selected-border)",
     }
-    header = f"/* Generated from scratch by omarchy-gtk-apply for GTK 4: {theme_name} ({tk['mode']}, radius {R}px) */\n:root {{\n{chr(10).join(vars_lines)}\n}}\n\n"
+    theme_name = state.get("theme", "custom")
+    header = (
+        f"/* Generated from scratch by omarchy-gtk-apply for GTK 4: {theme_name} ({tk['mode']}, radius {R}px) */\n"
+        f":root {{\n" + "\n".join(vars_lines) + "\n}\n\n"
+    )
     return header + _render_css_dir("gtk4", ctx) + "\n"
+
+
+def generate_gtk3_css(state: dict) -> str:
+    """GTK 3 CSS: `@define-color` named colors followed by the `css/gtk3/` layers."""
+    tk = state["tokens"]
+    pal = tk["palette"]
+    roles = tk["roles"]
+    ctrl = tk["controls"]
+    surf = tk["surfaces"]
+    R = max(0, int(tk["radius"]))
+    bg_c = parse_hex_rgba(pal["background"])
+    derived = _derived_chrome_colors(tk)
+    fg, bg, accent, urgent = (css_color(pal[k]) for k in ("foreground", "background", "accent", "urgent"))
+    success, warning = css_color(pal["success"]), css_color(pal["warning"])
+    faint, track = css_color(roles["textFaint"]), css_color(roles["track"])
+    chrome_bg = _chrome_bg(bg_c, bg)
+    normal_border = css_color(ctrl["normal"]["border"]["color"])
+    selected_border = ctrl["selected"]["border"]
+    no_selected_border = border_is_none(selected_border)
+
+    named_colors = {
+        "theme_fg_color": fg,
+        "theme_bg_color": bg,
+        "theme_text_color": fg,
+        "theme_base_color": bg,
+        "theme_selected_bg_color": derived["accent_fill"],
+        "theme_selected_fg_color": accent,
+        "theme_unfocused_fg_color": fg,
+        "theme_unfocused_bg_color": bg,
+        "theme_unfocused_text_color": fg,
+        "theme_unfocused_base_color": bg,
+        "theme_unfocused_selected_bg_color": derived["accent_fill"],
+        "theme_unfocused_selected_fg_color": accent,
+        "content_view_bg": chrome_bg,
+        "insensitive_bg_color": bg,
+        "insensitive_fg_color": faint,
+        "insensitive_base_color": bg,
+        "borders": track,
+        "unfocused_borders": track,
+        "warning_color": warning,
+        "error_color": urgent,
+        "success_color": success,
+        "accent_color": accent,
+        "link_color": accent,
+    }
+
+    reserve, borders = _control_borders(tk, gtk4=False)
+    borders["b_tip"] = borders["b_popup_thin"]
+    nb = _round_half_up(ctrl["normal"]["border"]["widths"][0])
+    m = _control_metrics(tk)
+    shared = _shared_css_ctx(tk, chrome_bg, m, reserve, nb, borders)
+    selected_border_css = "transparent" if no_selected_border else css_color(selected_border["color"])
+    ctx = {
+        **shared,
+        "fg": fg,
+        "bg": bg,
+        "dim": css_color(roles["textDim"]),
+        "faint": faint,
+        "track": track,
+        "accent": accent,
+        "accent_hover": derived["accent_hover"],
+        "accent_fg": derived["accent_fg"],
+        "urgent": urgent,
+        "success": success,
+        "warning": warning,
+        "selection": css_color(ctrl["selection"]["fill"]),
+        "normal_fill": css_color(ctrl["normal"]["fill"]),
+        "hover_fill": css_color(ctrl["hover"]["fill"]),
+        "focus_fill": css_color(ctrl["focus"]["fill"]),
+        "selected_fill": css_color(ctrl["selected"]["fill"]),
+        "pressed": css_color(ctrl["pressed"]["fill"]),
+        "accent_fill": derived["accent_fill"],
+        "selected_text": css_color(ctrl["selected"]["text"]),
+        "hover_text": css_color(ctrl["hover"]["text"]),
+        "knob_off": derived["knob_off"],
+        "normal_border": normal_border,
+        "hover_border": css_color(ctrl["hover"]["border"]["color"]),
+        "urgent_border": derived["urgent_border"],
+        "urgent_fill": derived["urgent_fill"],
+        "sel_b_col": selected_border_css,
+        "chk_b_col": normal_border if no_selected_border else selected_border_css,
+        "chevron": derived["chevron"],
+        "popup_bg": css_color(surf["popups"]["background"]),
+        "popup_fg": css_color(surf["popups"]["text"]),
+        "menu_bg": css_color(surf["menu"]["background"]),
+        "menu_fg": css_color(surf["menu"]["text"]),
+        "tip_bg": css_color(surf["tooltip"]["background"]),
+        "tip_fg": css_color(surf["tooltip"]["text"]),
+        "btn3_min_h": max(16, shared["btn_min_h"]),
+        "menu_chk_size": max(12, m["box"] - 2 * nb),
+        "sw3_track_w": max(0, m["track_w"] - 2 * nb),
+        "sw3_track_h": max(0, m["track_h"] - 2 * nb),
+        "sw3_knob_margin": max(0, m["knob_inset"] - nb),
+        "chk3_size": max(0, m["box"] - 2 * nb),
+        "paned_wide": m["paned_wide"],
+        "menu_arrow_size": m["menu_arrow_size"],
+    }
+    theme_name = state.get("theme", "custom")
+    header = f"/* Generated from scratch by omarchy-gtk-apply for GTK 3: {theme_name} ({tk['mode']}, radius {R}px) */\n"
+    header += "".join(f"@define-color {name} {value};\n" for name, value in named_colors.items()) + "\n"
+    return header + _render_css_dir("gtk3", ctx)
 
 
 def generate_libreoffice_css(state: dict) -> str:
@@ -383,80 +491,50 @@ def generate_libreoffice_css(state: dict) -> str:
     pal = tk["palette"]
     roles = tk["roles"]
     s = tk["spacing"]
-    R = max(0, int(tk["radius"]))
-    reserve = border_reserve([ctrl["normal"]["border"], ctrl["hover"]["border"], ctrl["focus"]["border"], ctrl["selected"]["border"]])
-    allow = R == 0
-    b_none = _border_decl_gtk3({"color": "#00000000", "widths": [0, 0, 0, 0], "gradient": None}, reserve, allow_gradient=False)
-    b_normal = _border_decl_gtk3(ctrl["normal"]["border"], reserve, allow_gradient=allow)
-    b_hover = _border_decl_gtk3(ctrl["hover"]["border"], reserve, allow_gradient=allow)
-    b_focus = _border_decl_gtk3(ctrl["focus"]["border"], reserve, allow_gradient=allow)
-    b_popup_thin = _border_decl_gtk3(border_with_width(ctrl["normal"]["border"], 1), None, allow_gradient=False)
-    c = lambda v: rgba_css(parse_hex_rgba(v))
     derived = _derived_chrome_colors(tk)
-    fg_c = parse_hex_rgba(pal["foreground"])
-    bg_c = parse_hex_rgba(pal["background"])
-    nf_c = parse_hex_rgba(ctrl["normal"]["fill"])
-    fg = rgba_css(fg_c)
-    accent = c(pal["accent"])
-    faint = c(roles["textFaint"])
-    track = c(roles["track"])
-    bg_op = (bg_c[0], bg_c[1], bg_c[2], 1.0)
-    fg_op = (fg_c[0], fg_c[1], fg_c[2], 1.0)
-    field_bg = rgba_css(mix_color(bg_op, (nf_c[0], nf_c[1], nf_c[2], 1.0), nf_c[3]))
-    dark_shadow = rgba_css(mix_color(bg_op, fg_op, 0.25))
-    normal_fill = rgba_css(nf_c)
-    hover_fill, focus_fill = c(ctrl["hover"]["fill"]), c(ctrl["focus"]["fill"])
-    selected_fill, selected_text, pressed = c(ctrl["selected"]["fill"]), c(ctrl["selected"]["text"]), c(ctrl["pressed"]["fill"])
-    popup_bg, popup_fg = c(tk["surfaces"]["popups"]["background"]), c(tk["surfaces"]["popups"]["text"])
-    ctl_h = s["controlHeight"]
-    inner_h = max(0, ctl_h - 2 * int(reserve[0]))
-    tb_btn = "toolbutton > button, toolbutton > button.flat, toolbutton > box > button, toolbutton > box > button.toggle"
-
-    def states(suffix: str) -> str:
-        return ", ".join(f"{sel}{suffix}" for sel in [x.strip() for x in tb_btn.split(",")])
-
-    lo_ctx = {
-        "R": R,
-        "fg": fg,
-        "accent": accent,
-        "accent_fg": derived["accent_fg"],
-        "field_bg": field_bg,
-        "dark_shadow": dark_shadow,
-        "faint": faint,
-        "track": track,
-        "chevron": derived["chevron"],
-        "normal_fill": normal_fill,
-        "hover_fill": hover_fill,
-        "focus_fill": focus_fill,
-        "selected_fill": selected_fill,
-        "selected_text": selected_text,
-        "pressed": pressed,
+    reserve, borders = _control_borders(tk, gtk4=False)
+    fg = parse_hex_rgba(pal["foreground"])
+    bg = parse_hex_rgba(pal["background"])
+    normal_fill = parse_hex_rgba(ctrl["normal"]["fill"])
+    bg_opaque = (bg[0], bg[1], bg[2], 1.0)
+    fg_opaque = (fg[0], fg[1], fg[2], 1.0)
+    accent = parse_hex_rgba(pal["accent"])
+    popups = tk["surfaces"]["popups"]
+    ctx = {
+        "R": max(0, int(tk["radius"])),
+        "fg": rgba_css(fg),
+        # LibreOffice paints some fields itself, so the translucent fill is pre-composited over bg.
+        "field_bg": rgba_css(mix_color(bg_opaque, (*normal_fill[:3], 1.0), normal_fill[3])),
+        "dark_shadow": rgba_css(mix_color(bg_opaque, fg_opaque, 0.25)),
+        "highlight_bg": rgba_css(mix_color(bg_opaque, (*accent[:3], 1.0), 0.18)),
         "accent_fill": derived["accent_fill"],
-        "popup_bg": popup_bg,
-        "popup_fg": popup_fg,
-        "b_none": b_none,
-        "b_normal": b_normal,
-        "b_hover": b_hover,
-        "b_focus": b_focus,
-        "b_popup_thin": b_popup_thin,
-        "inner_h": inner_h,
-        "entry_h": _line_height_px(tk["font"]["body"], tk["font"]["resolvedFamily"]) + 2 * s["inputPaddingY"],
+        "faint": css_color(roles["textFaint"]),
+        "track": css_color(roles["track"]),
+        "chevron": derived["chevron"],
+        "normal_fill": rgba_css(normal_fill),
+        "hover_fill": css_color(ctrl["hover"]["fill"]),
+        "focus_fill": css_color(ctrl["focus"]["fill"]),
+        "selected_fill": css_color(ctrl["selected"]["fill"]),
+        "selected_text": css_color(ctrl["selected"]["text"]),
+        "pressed": css_color(ctrl["pressed"]["fill"]),
+        "popup_bg": css_color(popups["background"]),
+        "popup_fg": css_color(popups["text"]),
+        **_popup_row_spacing(s["popupRowHeight"], tk["font"]["body"], s["sm"]),
+        # menuitem text inset (margin + padding) minus CellRendererText's 2px xpad
+        "pop_row_pad_x": max(0, s["sm"] + s["controlPaddingX"] - 2),
+        "s_sm": s["sm"],
+        **borders,
+        "inner_h": max(0, s["controlHeight"] - 2 * int(reserve[0])),
+        "entry_h": _control_metrics(tk)["entry_h"],
         "s_xxs": s["xxs"],
         "s_xs": s["xs"],
         "s_md": s["md"],
         "s_controlGap": s["controlGap"],
         "s_controlPaddingX": s["controlPaddingX"],
-        "tb_btn_base": states(""),
-        "tb_btn_hover": states(":hover"),
-        "tb_btn_focus": states(":focus"),
-        "tb_btn_checked": states(":checked"),
-        "tb_btn_checked_hover": states(":checked:hover"),
-        "tb_btn_checked_focus": states(":checked:focus"),
-        "tb_btn_active": states(":active"),
-        "tb_btn_checked_active": states(":checked:active"),
-        "tb_btn_disabled": states(":disabled"),
     }
-    return _render_css_file("apps/libreoffice-gtk3.css", lo_ctx)
+    for name, suffix in _LO_TOOLBUTTON_STATES.items():
+        ctx[f"tb_btn_{name}"] = ", ".join(sel + suffix for sel in _LO_TOOLBUTTONS)
+    return _render_css_file("apps/libreoffice-gtk3.css", ctx)
 
 
 def generate_xdg_portal_css(state: dict) -> str:
@@ -464,21 +542,16 @@ def generate_xdg_portal_css(state: dict) -> str:
     tk = state["tokens"]
     pal = tk["palette"]
     roles = tk["roles"]
-    ctrl = tk["controls"]
     s = tk["spacing"]
-    bg_c = parse_hex_rgba(pal["background"])
-    derived = _derived_chrome_colors(tk)
-    c = lambda v: rgba_css(parse_hex_rgba(v))
-    fg, bg, accent = c(pal["foreground"]), rgba_css(bg_c), c(pal["accent"])
-    chrome_bg = "transparent" if bg_c[3] < 0.999 else bg
-    portal_ctx = {
-        "fg": fg,
-        "chrome_bg": chrome_bg,
-        "accent": accent,
-        "accent_fill": derived["accent_fill"],
-        "dim": c(roles["textDim"]),
-        "track": c(roles["track"]),
-        "hover_fill": c(ctrl["hover"]["fill"]),
+    bg = parse_hex_rgba(pal["background"])
+    ctx = {
+        "fg": css_color(pal["foreground"]),
+        "chrome_bg": _chrome_bg(bg, rgba_css(bg)),
+        "accent": css_color(pal["accent"]),
+        "accent_fill": _derived_chrome_colors(tk)["accent_fill"],
+        "dim": css_color(roles["textDim"]),
+        "track": css_color(roles["track"]),
+        "hover_fill": css_color(tk["controls"]["hover"]["fill"]),
         "row_h": s["popupRowHeight"] + s["sm"],
         "f_caption": tk["font"]["caption"],
         "s_xxs": s["xxs"],
@@ -488,154 +561,4 @@ def generate_xdg_portal_css(state: dict) -> str:
         "s_controlGap": s["controlGap"],
         "s_controlPaddingX": s["controlPaddingX"],
     }
-    return _render_css_file("apps/xdg-portal-gtk3.css", portal_ctx)
-
-
-def generate_gtk3_css(state: dict) -> str:
-    """Clean Omarchy GTK 3 CSS built from scratch by semantic layer."""
-    tk = state["tokens"]
-    pal = tk["palette"]
-    roles = tk["roles"]
-    ctrl = tk["controls"]
-    surf = tk["surfaces"]
-    f = tk["font"]
-    R = max(0, int(tk["radius"]))
-    theme_name = state.get("theme", "custom")
-    fam = (f.get("resolvedFamily") or "monospace").replace('"', '\\"')
-
-    fg_c = parse_hex_rgba(pal["foreground"])
-    bg_c = parse_hex_rgba(pal["background"])
-    ac_c = parse_hex_rgba(pal["accent"])
-    ur_c = parse_hex_rgba(pal["urgent"])
-    derived = _derived_chrome_colors(tk)
-
-    c = lambda v: rgba_css(parse_hex_rgba(v))
-    fg = rgba_css(fg_c)
-    bg = rgba_css(bg_c)
-    accent = rgba_css(ac_c)
-    urgent = rgba_css(ur_c)
-    success = c(pal["success"])
-    warning = c(pal["warning"])
-    dim = c(roles["textDim"])
-    faint = c(roles["textFaint"])
-    track = c(roles["track"])
-
-    normal_fill = c(ctrl["normal"]["fill"])
-    normal_border = c(ctrl["normal"]["border"]["color"])
-    hover_fill = c(ctrl["hover"]["fill"])
-    hover_border = c(ctrl["hover"]["border"]["color"])
-    hover_text = c(ctrl["hover"]["text"])
-    focus_fill = c(ctrl["focus"]["fill"])
-    selected_fill = c(ctrl["selected"]["fill"])
-    selected_text = c(ctrl["selected"]["text"])
-    pressed = c(ctrl["pressed"]["fill"])
-    selection = c(ctrl["selection"]["fill"])
-
-    popup_bg = c(surf["popups"]["background"])
-    popup_fg = c(surf["popups"]["text"])
-    menu_bg = c(surf["menu"]["background"])
-    menu_fg = c(surf["menu"]["text"])
-    tip_bg = c(surf["tooltip"]["background"])
-    tip_fg = c(surf["tooltip"]["text"])
-
-    chrome_bg = "transparent" if bg_c[3] < 0.999 else bg
-
-    reserve = border_reserve([ctrl["normal"]["border"], ctrl["hover"]["border"], ctrl["focus"]["border"], ctrl["selected"]["border"]])
-    b_normal = _border_decl_gtk3(ctrl["normal"]["border"], reserve, allow_gradient=(R == 0))
-    b_hover = _border_decl_gtk3(ctrl["hover"]["border"], reserve, allow_gradient=(R == 0))
-    b_focus = _border_decl_gtk3(ctrl["focus"]["border"], reserve, allow_gradient=(R == 0))
-    b_none = _border_decl_gtk3({"color": "#00000000", "widths": [0, 0, 0, 0], "gradient": None}, reserve, allow_gradient=False)
-    nb = _round_half_up(ctrl["normal"]["border"]["widths"][0])
-    b_popup_thin = _border_decl_gtk3(border_with_width(ctrl["normal"]["border"], 1), None, allow_gradient=False)
-    b_tip = b_popup_thin
-
-    m = _control_metrics(tk)
-    borders = {
-        "b_normal": b_normal,
-        "b_hover": b_hover,
-        "b_focus": b_focus,
-        "b_none": b_none,
-        "b_popup_thin": b_popup_thin,
-        "b_tip": b_tip,
-    }
-    shared = _shared_css_ctx(tk, fam, chrome_bg, m, reserve, nb, borders)
-    sel_b_zero = border_is_none(ctrl["selected"]["border"])
-    sel_b_col = "transparent" if sel_b_zero else rgba_css(parse_hex_rgba(ctrl["selected"]["border"]["color"]))
-    chk_b_col = normal_border if sel_b_zero else rgba_css(parse_hex_rgba(ctrl["selected"]["border"]["color"]))
-
-    return (
-        f"""/* Generated from scratch by omarchy-gtk-apply for GTK 3: {theme_name} ({tk["mode"]}, radius {R}px) */
-@define-color theme_fg_color {fg};
-@define-color theme_bg_color {bg};
-@define-color theme_text_color {fg};
-@define-color theme_base_color {bg};
-@define-color theme_selected_bg_color {derived["accent_fill"]};
-@define-color theme_selected_fg_color {accent};
-@define-color theme_unfocused_fg_color {fg};
-@define-color theme_unfocused_bg_color {bg};
-@define-color theme_unfocused_text_color {fg};
-@define-color theme_unfocused_base_color {bg};
-@define-color theme_unfocused_selected_bg_color {derived["accent_fill"]};
-@define-color theme_unfocused_selected_fg_color {accent};
-@define-color content_view_bg {chrome_bg};
-@define-color insensitive_bg_color {bg};
-@define-color insensitive_fg_color {faint};
-@define-color insensitive_base_color {bg};
-@define-color borders {track};
-@define-color unfocused_borders {track};
-@define-color warning_color {warning};
-@define-color error_color {urgent};
-@define-color success_color {success};
-@define-color accent_color {accent};
-@define-color link_color {accent};
-
-"""
-        + _render_css_dir(
-            "gtk3",
-            {
-                **shared,
-                "fg": fg,
-                "bg": bg,
-                "dim": dim,
-                "faint": faint,
-                "track": track,
-                "accent": accent,
-                "accent_hover": derived["accent_hover"],
-                "accent_fg": derived["accent_fg"],
-                "urgent": urgent,
-                "success": success,
-                "warning": warning,
-                "selection": selection,
-                "normal_fill": normal_fill,
-                "hover_fill": hover_fill,
-                "focus_fill": focus_fill,
-                "selected_fill": selected_fill,
-                "pressed": pressed,
-                "accent_fill": derived["accent_fill"],
-                "selected_text": selected_text,
-                "hover_text": hover_text,
-                "knob_off": derived["knob_off"],
-                "normal_border": normal_border,
-                "hover_border": hover_border,
-                "urgent_border": derived["urgent_border"],
-                "urgent_fill": derived["urgent_fill"],
-                "sel_b_col": sel_b_col,
-                "chk_b_col": chk_b_col,
-                "chevron": derived["chevron"],
-                "popup_bg": popup_bg,
-                "popup_fg": popup_fg,
-                "menu_bg": menu_bg,
-                "menu_fg": menu_fg,
-                "tip_bg": tip_bg,
-                "tip_fg": tip_fg,
-                "btn3_min_h": max(16, shared["btn_min_h"]),
-                "menu_chk_size": max(12, m["box"] - 2 * nb),
-                "sw3_track_w": max(0, m["track_w"] - 2 * nb),
-                "sw3_track_h": max(0, m["track_h"] - 2 * nb),
-                "sw3_knob_margin": max(0, m["knob_inset"] - nb),
-                "chk3_size": max(0, m["box"] - 2 * nb),
-                "paned_wide": m["paned_wide"],
-                "menu_arrow_size": m["menu_arrow_size"],
-            },
-        )
-    )
+    return _render_css_file("apps/xdg-portal-gtk3.css", ctx)

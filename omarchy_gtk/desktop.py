@@ -21,11 +21,40 @@ from omarchy_gtk.css import (
 )
 from omarchy_gtk.fsutil import remove_config_file, write_if_changed
 from omarchy_gtk.icons import active_icon_theme, sync_symbolic_folder_icons
+from omarchy_gtk.libreoffice import sync_startcenter
 from omarchy_gtk.tokens import _round_half_up, _xdg_dir
 
 MARK_BEGIN = "/* omarchy-gtk-theme begin */"
 MARK_END = "/* omarchy-gtk-theme end */"
 SETTINGS_KEYS = ("gtk-font-name", "gtk-icon-theme-name", "gtk-application-prefer-dark-theme")
+
+# Generated stylesheets per GTK config dir, in `@import` order.
+GTK4_OUTPUTS = {"omarchy.css": generate_gtk4_css}
+GTK3_OUTPUTS = {
+    "omarchy.css": generate_gtk3_css,
+    "omarchy-libreoffice.css": generate_libreoffice_css,
+    "omarchy-xdg-portal.css": generate_xdg_portal_css,
+}
+
+
+def _import_lines(outputs: dict) -> str:
+    return "\n".join(f'@import url("{name}");' for name in outputs)
+
+
+def _write_outputs(config_dir: Path, outputs: dict, state: dict) -> bool:
+    """Write every generated stylesheet and the managed `@import` block of `gtk.css`."""
+    changed = False
+    for name, generate in outputs.items():
+        changed = write_if_changed(config_dir / name, generate(state)) or changed
+    return update_import_block(config_dir / "gtk.css", _import_lines(outputs), uninstall=False) or changed
+
+
+def remove_outputs(gtk4_dir: Path, gtk3_dir: Path) -> None:
+    """Remove the generated stylesheets and their `@import` blocks."""
+    for config_dir, outputs in ((gtk4_dir, GTK4_OUTPUTS), (gtk3_dir, GTK3_OUTPUTS)):
+        update_import_block(config_dir / "gtk.css", "", uninstall=True)
+        for name in outputs:
+            (config_dir / name).unlink(missing_ok=True)
 
 
 def update_import_block(gtk_css: Path, import_line: str, uninstall: bool) -> bool:
@@ -174,26 +203,14 @@ def apply_state(
 ) -> None:
     if sync_settings is None:
         sync_settings = os.environ.get("OMARCHY_GTK_SYNC_SETTINGS", "1") != "0"
+    # The configured XDG config dir (lock + icon overlay) vs. the real ~/.config (desktop-wide side effects).
     is_live_gtk3 = gtk3_dir == _xdg_dir("XDG_CONFIG_HOME", ".config") / "gtk-3.0"
     is_live_desktop = gtk3_dir.resolve() == (Path.home() / ".config/gtk-3.0").resolve()
     runtime_dir = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
     lock_ctx = _apply_lock(runtime_dir) if is_live_gtk3 else contextlib.nullcontext()
     with lock_ctx:
-        gtk4_dir.mkdir(parents=True, exist_ok=True)
-        gtk3_dir.mkdir(parents=True, exist_ok=True)
-        c4 = write_if_changed(gtk4_dir / "omarchy.css", generate_gtk4_css(state))
-        c3 = write_if_changed(gtk3_dir / "omarchy.css", generate_gtk3_css(state))
-        c3 = write_if_changed(gtk3_dir / "omarchy-libreoffice.css", generate_libreoffice_css(state)) or c3
-        c3 = write_if_changed(gtk3_dir / "omarchy-xdg-portal.css", generate_xdg_portal_css(state)) or c3
-        c4 = update_import_block(gtk4_dir / "gtk.css", '@import url("omarchy.css");', uninstall=False) or c4
-        c3 = (
-            update_import_block(
-                gtk3_dir / "gtk.css",
-                '@import url("omarchy.css");\n@import url("omarchy-libreoffice.css");\n@import url("omarchy-xdg-portal.css");',
-                uninstall=False,
-            )
-            or c3
-        )
+        c4 = _write_outputs(gtk4_dir, GTK4_OUTPUTS, state)
+        c3 = _write_outputs(gtk3_dir, GTK3_OUTPUTS, state)
         if sync_settings:
             values = desktop_settings(state)
             c4 = sync_gtk_settings_ini(gtk4_dir, values) or c4
@@ -203,6 +220,8 @@ def apply_state(
         c_ico = sync_symbolic_folder_icons(state, _xdg_dir("XDG_DATA_HOME", ".local/share"), uninstall=False) if is_live_gtk3 else False
         if (c3 or c_ico) and is_live_desktop:
             restart_portal_gtk_if_active()
+        if is_live_gtk3 and sync_startcenter(state) == "updated" and not quiet:
+            print("Updated the LibreOffice Start Center colors.", flush=True)
         if not quiet and (always_log or c4 or c3):
             tk = state["tokens"]
             print(

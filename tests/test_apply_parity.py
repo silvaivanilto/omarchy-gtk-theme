@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -22,7 +23,7 @@ EXPECTED_DIR = ROOT / "tests" / "fixtures" / "expected"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from omarchy_gtk import cli, css, desktop, icons, tokens, watch  # noqa: E402
+from omarchy_gtk import cli, css, desktop, icons, libreoffice, tokens, watch  # noqa: E402
 
 GTK3_MARKERS = (
     "@define-color theme_unfocused_fg_color",
@@ -373,6 +374,38 @@ class ApplyTests(unittest.TestCase):
                     self.assertNotIn(dark_leak, raw.lower(), f"{svg_path.name} leaked {dark_leak}")
             self.assertTrue(icons.sync_symbolic_folder_icons(st, data_home, uninstall=True))
             self.assertFalse((data_home / "icons/Papirus-Dark").exists())
+
+    def test_icon_sync_repairs_dangling_overlay_links(self) -> None:
+        if not Path("/usr/share/icons/Papirus-Dark/index.theme").is_file():
+            self.skipTest("Papirus-Dark not installed")
+        with tempfile.TemporaryDirectory() as tmp, theme_env(FIXTURES_DIR / "nord", 0), mock.patch.dict(
+            os.environ, {"OMARCHY_GTK_ICON_THEME": "Papirus-Dark"}
+        ):
+            data_home = Path(tmp)
+            st = tokens.resolve_state()
+            self.assertTrue(icons.sync_symbolic_folder_icons(st, data_home, uninstall=False))
+            self.assertFalse(icons.sync_symbolic_folder_icons(st, data_home, uninstall=False))
+            folder_svg = data_home / "icons/Papirus-Dark/48x48/places/folder.svg"
+            target = os.readlink(folder_svg)
+            # Simulate an icon package update that removed the link's target.
+            folder_svg.unlink()
+            folder_svg.symlink_to(Path(tmp) / "gone/folder-nordic.svg")
+            self.assertTrue(folder_svg.is_symlink() and not folder_svg.exists())
+            self.assertTrue(icons.sync_symbolic_folder_icons(st, data_home, uninstall=False))
+            self.assertEqual(os.readlink(folder_svg), target)
+            self.assertTrue(icons.sync_symbolic_folder_icons(st, data_home, uninstall=True))
+
+    def test_watch_unit_is_session_bound_and_skips_missing_repo(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config_home = Path(tmp)
+            cli.sync_watch_service(config_home, enable=True, quiet=True)
+            unit = (config_home / "systemd/user" / cli.WATCH_UNIT).read_text()
+            apply_bin = str(cli.BIN_DIR / "omarchy-gtk-apply")
+            self.assertIn("PartOf=graphical-session.target\n", unit)
+            self.assertIn(f"ConditionPathExists={apply_bin}\n", unit)
+            self.assertIn(f'ExecStart="{apply_bin}" --watch --quiet\n', unit)
+            cli.sync_watch_service(config_home, enable=False, quiet=True)
+            self.assertFalse((config_home / "systemd/user" / cli.WATCH_UNIT).exists())
 
     def test_gtk3_css_parses_and_covers_controls(self) -> None:
         themes = fixture_themes()
@@ -1287,6 +1320,232 @@ class ApplyTests(unittest.TestCase):
                 for name in ("popups", "tooltip", "menu"):
                     for key, value in tk["surfaces"][name].items():
                         self.assertEqual(value, ref["surfaces"][name][key], f"{ctx} surfaces.{name}.{key}")
+
+
+LIBREOFFICE_UI_DIR = Path("/usr/lib/libreoffice/share/config/soffice.cfg")
+# Whole modules for the shared VCL/SFX/file-picker/UI-utility dialogs, plus the most used Writer/Calc/Impress ones.
+LIBREOFFICE_UI_MODULES = ("vcl", "sfx", "fps", "uui")
+LIBREOFFICE_UI_FILES = (
+    "cui/ui/optionsdialog.ui",
+    "cui/ui/optgeneralpage.ui",
+    "cui/ui/optviewpage.ui",
+    "cui/ui/charnamepage.ui",
+    "cui/ui/effectspage.ui",
+    "cui/ui/paragalignpage.ui",
+    "cui/ui/borderpage.ui",
+    "cui/ui/numberingformatpage.ui",
+    "cui/ui/specialcharacters.ui",
+    "svx/ui/findreplacedialog.ui",
+    "svx/ui/sidebarparagraph.ui",
+    "svx/ui/sidebartextpanel.ui",
+    "modules/swriter/ui/inserttable.ui",
+)
+
+
+def libreoffice_sample_ui_files() -> list[str]:
+    """LibreOffice dialog .ui files checked by the color-leak test (empty when LibreOffice is not installed)."""
+    if not LIBREOFFICE_UI_DIR.is_dir():
+        return []
+    files = [str(p) for module in LIBREOFFICE_UI_MODULES for p in sorted((LIBREOFFICE_UI_DIR / module / "ui").glob("*.ui"))]
+    return files + [str(LIBREOFFICE_UI_DIR / rel) for rel in LIBREOFFICE_UI_FILES if (LIBREOFFICE_UI_DIR / rel).is_file()]
+
+
+class LibreOfficeStartCenterTests(unittest.TestCase):
+    """The Start Center thumbnail colors are LibreOffice profile settings, synced while LibreOffice is closed."""
+
+    XCU = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<oor:items xmlns:oor="http://openoffice.org/2001/registry">\n'
+        '<item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="X" oor:op="fuse"><value>1</value></prop></item>\n'
+        "</oor:items>\n"
+    )
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        env = {"XDG_CONFIG_HOME": str(self.tmp / "config"), "XDG_STATE_HOME": str(self.tmp / "state")}
+        patcher = mock.patch.dict(os.environ, env)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.profile = self.tmp / "config/libreoffice/4/user"
+        self.profile.mkdir(parents=True)
+        self.xcu = self.profile / "registrymodifications.xcu"
+        self.xcu.write_text(self.XCU)
+        self.state = {"tokens": {"palette": {"background": "#282c34ff", "foreground": "#abb2bfff"}}}
+
+    def test_sync_writes_backs_up_and_uninstall_restores(self) -> None:
+        self.assertEqual(libreoffice.sync_startcenter(self.state), "updated")
+        values = libreoffice.read_values(self.xcu.read_text())
+        self.assertEqual(values, {"StartCenterThumbnailsBackgroundColor": 0x282C34, "StartCenterThumbnailsTextColor": 0xABB2BF})
+        self.assertTrue(self.xcu.read_text().rstrip().endswith("</oor:items>"))
+        self.assertEqual((self.profile / "registrymodifications.xcu.omarchy-gtk.bak").read_text(), self.XCU)
+        self.assertEqual(libreoffice.sync_startcenter(self.state), "unchanged")
+        self.assertEqual(libreoffice.sync_startcenter(None, uninstall=True), "updated")
+        self.assertEqual(self.xcu.read_text(), self.XCU)
+
+    def test_uninstall_keeps_values_the_user_changed(self) -> None:
+        libreoffice.sync_startcenter(self.state)
+        text = self.xcu.read_text().replace("<value>2632756</value>", "<value>123</value>")
+        self.xcu.write_text(text)
+        libreoffice.sync_startcenter(None, uninstall=True)
+        self.assertEqual(libreoffice.read_values(self.xcu.read_text())["StartCenterThumbnailsBackgroundColor"], 123)
+        self.assertIsNone(libreoffice.read_values(self.xcu.read_text())["StartCenterThumbnailsTextColor"])
+
+    def test_running_libreoffice_defers(self) -> None:
+        (self.profile / ".lock").write_text("")
+        with mock.patch.object(libreoffice, "is_running", return_value=True):
+            self.assertEqual(libreoffice.sync_startcenter(self.state), "deferred")
+        self.assertEqual(self.xcu.read_text(), self.XCU)
+
+    def test_stale_lock_does_not_block(self) -> None:
+        (self.profile / ".lock").write_text("")
+        with mock.patch.object(Path, "iterdir", return_value=iter(())):
+            self.assertFalse(libreoffice.is_running(self.profile))
+
+    def test_no_profile_is_left_alone(self) -> None:
+        shutil.rmtree(self.tmp / "config/libreoffice")
+        self.assertEqual(libreoffice.sync_startcenter(self.state), "absent")
+        self.assertFalse((self.tmp / "config/libreoffice").exists())
+
+    def test_combo_popup_rows_match_menu_rows(self) -> None:
+        # LibreOffice sizes the popup as rows * renderer height + separator * (rows + 1): rows must reach
+        # popupRowHeight through the separator, and the list inset plus the 1px borders must fit in the extra one.
+        for row_h, font_px in ((28, 12), (28, 14), (32, 12), (24, 16)):
+            sp = css._popup_row_spacing(row_h, font_px, 4)
+            renderer_h = math.ceil(font_px * 1.25) + 4
+            if row_h - renderer_h >= 2:
+                self.assertEqual(renderer_h + sp["pop_row_sep"], row_h)
+            self.assertLessEqual(2 * sp["pop_list_pad_y"] + 2, sp["pop_row_sep"])
+
+    def test_watcher_reacts_to_lock_removal_only(self) -> None:
+        self.assertTrue(watch._event_relevant("libreoffice", ".lock"))
+        self.assertFalse(watch._event_relevant("libreoffice", "registrymodifications.xcu"))
+
+    def test_invalid_utf8_profile_is_left_alone(self) -> None:
+        broken = b"<oor:items>\xff\xfe</oor:items>\n"
+        self.xcu.write_bytes(broken)
+        self.assertEqual(libreoffice.sync_startcenter(self.state), "absent")
+        self.assertEqual(libreoffice.sync_startcenter(None, uninstall=True), "absent")
+        self.assertEqual(libreoffice.status_line(), "unreadable profile")
+        self.assertEqual(self.xcu.read_bytes(), broken)
+
+    def test_libreoffice_starting_mid_sync_defers_without_writing(self) -> None:
+        # Closed at the first check, running by the time the profile would be written.
+        with mock.patch.object(libreoffice, "is_running", side_effect=[False, True]):
+            self.assertEqual(libreoffice.sync_startcenter(self.state), "deferred")
+        self.assertEqual(self.xcu.read_text(), self.XCU)
+        self.assertFalse(libreoffice._state_file().exists())
+
+    def test_profile_changed_mid_sync_is_not_overwritten(self) -> None:
+        # The first read sees the original profile; the file changes before the write re-checks it.
+        changed = self.XCU.replace("<value>1</value>", "<value>2</value>")
+        self.xcu.write_text(changed)
+        with mock.patch.object(libreoffice, "_read_xcu", side_effect=[self.XCU, changed]):
+            self.assertEqual(libreoffice.sync_startcenter(self.state), "deferred")
+        self.assertEqual(self.xcu.read_text(), changed)
+
+
+class WatcherRobustnessTests(unittest.TestCase):
+    """A failing apply must never stop the watcher, and Hyprland config edits merge with `configreloaded`."""
+
+    def _watcher(self) -> watch._Watcher:
+        from gi.repository import Gio, GLib
+
+        return watch._Watcher(Gio, GLib, Path("/nonexistent/gtk-4.0"), Path("/nonexistent/gtk-3.0"), quiet=True)
+
+    def setUp(self) -> None:
+        try:
+            import gi  # noqa: F401
+        except ImportError:
+            self.skipTest("PyGObject not installed")
+
+    def test_startup_apply_failure_keeps_the_watcher_running(self) -> None:
+        w = self._watcher()
+        with mock.patch.object(watch, "resolve_state", side_effect=RuntimeError("boom")), mock.patch.object(
+            w, "_watch_specs", return_value=[]
+        ), mock.patch.object(w, "connect_hypr_socket"), mock.patch.object(w, "arm_theme_dir"), mock.patch(
+            "sys.stderr"
+        ) as err:
+            w.GLib.timeout_add(50, lambda: (w.loop.quit(), w.GLib.SOURCE_REMOVE)[1])
+            self.assertEqual(w.run(), 0)
+        self.assertIn("apply failed", "".join(str(c.args[0]) for c in err.write.call_args_list))
+
+    def test_hypr_file_event_waits_longer_than_other_events(self) -> None:
+        w = self._watcher()
+        delays: list[int] = []
+        with mock.patch.object(w.GLib, "timeout_add", side_effect=lambda ms, _cb: delays.append(ms) or 1), mock.patch.object(
+            w.GLib, "source_remove"
+        ):
+            w.schedule_reload(False, watch._HYPR_FILE_COALESCE_MS)
+            w.schedule_reload(False)
+        self.assertEqual(delays, [watch._HYPR_FILE_COALESCE_MS, watch._COALESCE_MS])
+        self.assertGreater(watch._HYPR_FILE_COALESCE_MS, watch._COALESCE_MS)
+
+
+class Gtk3ColorLeakTests(unittest.TestCase):
+    """No Adwaita color may survive under the generated GTK 3 CSS, in GTK widgets or LibreOffice dialogs (tests/gtk3_color_leaks.py)."""
+
+    def test_gtk3_widgets_have_no_adwaita_color_leaks(self) -> None:
+        factory = shutil.which("gtk3-widget-factory")
+        broadwayd = shutil.which("broadwayd")
+        if not (factory and broadwayd and shutil.which("objcopy")):
+            self.skipTest("needs gtk3-widget-factory, broadwayd and objcopy")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            res = tmp_path / "wf.gresource"
+            subprocess.run(
+                ["objcopy", "-O", "binary", "--only-section=.gresource.widget_factory", factory, str(res)],
+                check=True,
+                capture_output=True,
+            )
+            ui = tmp_path / "widget-factory.ui"
+            from gi.repository import Gio
+
+            data = Gio.Resource.load(str(res)).lookup_data("/org/gtk/WidgetFactory/widget-factory.ui", 0)
+            ui.write_bytes(data.get_data())
+
+            display = f":{30000 + os.getpid() % 10000}"
+            server = subprocess.Popen([broadwayd, display], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                time.sleep(0.5)
+                (tmp_path / "config").mkdir()
+                env = {
+                    **os.environ,
+                    "GDK_BACKEND": "broadway",
+                    "BROADWAY_DISPLAY": display,
+                    "XDG_CONFIG_HOME": str(tmp_path / "config"),  # keep the user's installed gtk.css out
+                }
+                for theme, mode in (("tokyo-night", "dark"), ("catppuccin-latte", "light")):
+                    with theme_env(FIXTURES_DIR / theme, 8):
+                        st = tokens.resolve_state()
+                        full_css = "\n".join(
+                            (css.generate_gtk3_css(st), css.generate_libreoffice_css(st), css.generate_xdg_portal_css(st))
+                        )
+                    css_file = tmp_path / f"{theme}.css"
+                    css_file.write_text(full_css, encoding="utf-8")
+                    proc = subprocess.run(
+                        [sys.executable, "-I", str(ROOT / "tests/gtk3_color_leaks.py"), str(css_file), str(ui), mode],
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        timeout=180,
+                    )
+                    self.assertEqual(proc.returncode, 0, f"{theme}: Adwaita colors leak:\n{proc.stdout}{proc.stderr[-2000:]}")
+                    lo_files = libreoffice_sample_ui_files()
+                    if lo_files:
+                        proc = subprocess.run(
+                            [sys.executable, "-I", str(ROOT / "tests/gtk3_color_leaks.py"), "--libreoffice", str(css_file), mode]
+                            + lo_files,
+                            env=env,
+                            capture_output=True,
+                            text=True,
+                            timeout=300,
+                        )
+                        self.assertEqual(
+                            proc.returncode, 0, f"{theme}: LibreOffice dialogs leak Adwaita colors:\n{proc.stdout}{proc.stderr[-2000:]}"
+                        )
+            finally:
+                server.terminate()
+                server.wait()
 
 
 if __name__ == "__main__":

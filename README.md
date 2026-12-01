@@ -67,11 +67,13 @@ Each run also syncs, from the active Omarchy theme:
 | Font          | fontconfig `monospace` and the token font size                         | CSS, `gtk-font-name`, GNOME `font-name` (the monospace family becomes the interface font)                |
 | Icon theme    | `~/.config/omarchy/icons.theme` or `icons.theme` (defaults to Papirus) | `gtk-icon-theme-name`, GNOME `icon-theme`, `-gtk-icon-style: symbolic` + Papirus symbolic drives/folders |
 | Light / dark  | `mode` in `colors.toml`                                                | `gtk-application-prefer-dark-theme`, GNOME `color-scheme`                                                |
+| LibreOffice   | `background` / `foreground` in `colors.toml`                           | Start Center thumbnail colors in `~/.config/libreoffice/4/user/registrymodifications.xcu`                |
 
 Use `--no-settings` to skip the `settings.ini` and GNOME settings. `--uninstall` removes the keys it wrote from `settings.ini`. `OMARCHY_GTK_ICON_THEME` pins the icon theme.
 
 - **Text size**: the CSS uses px from `[font] base-size`, which GTK does not scale. `gtk-font-name` stays anchored at the default size (12px → 9pt), because `omarchy display text size` already scales GTK's pt fonts through `text-scaling-factor`.
 - **Symlinked config**: a `gtk.css` or `settings.ini` symlinked by a dotfile manager is written through and stays a symlink.
+- **LibreOffice Start Center**: GTK CSS cannot color its thumbnail area, so the two profile keys `StartCenterThumbnails{Background,Text}Color` are set instead, only while LibreOffice is closed (it rewrites the file on exit; the watcher catches up when it closes). The first write keeps `registrymodifications.xcu.omarchy-gtk.bak`, and `--uninstall` removes the keys if they still hold the values it wrote.
 - **Icon overlay**: the themed folder/drive icons go to `~/.local/share/icons/<theme>/` directories without an `index.theme`. Every file is recorded in `~/.local/share/icons/.omarchy-gtk-icons.json`, and only those files are ever replaced or removed. Icon themes you installed yourself (with an `index.theme`) are never touched. System themes are looked up through `XDG_DATA_DIRS`.
 
 ### Standalone CSS in your own application
@@ -137,14 +139,14 @@ Supported overrides: `OMARCHY_GTK_THEME_DIR`, `OMARCHY_GTK_ROUNDING`, `OMARCHY_G
 ## Development
 
 ```bash
-npm test                # parity tests (Python) and theme tests (GJS)
+npm test                # parity, Adwaita color-leak (GTK 3) and theme tests (GJS)
 npm run format          # format with Prettier
 npm run format:check    # verify formatting
 bin/omarchy-gtk-apply --sync-baseline                  # regenerate src/style.css
 bin/omarchy-gtk-snap [--rounding 8] out.png lists      # headless PNG snapshot via gtk4-broadwayd
 ```
 
-Modular CSS templates live under `css/` (`gtk4/`, `gtk3/`, `apps/`), shared by the `omarchy_gtk/` Python package (`tokens.py`, `css.py`, `icons.py`, `desktop.py`, `fsutil.py`, `watch.py`, `cli.py`, invoked by `bin/omarchy-gtk-apply`) and `src/theme.js`. Test fixtures (themes and reference token snapshots) live in `tests/fixtures/`.
+Modular CSS templates live under `css/` (`gtk4/`, `gtk3/`, `apps/`, plus `gtk4-adwaita-vars.css` for the libadwaita color mapping), shared by the `omarchy_gtk/` Python package (`tokens.py`, `css.py`, `icons.py`, `desktop.py`, `fsutil.py`, `watch.py`, `cli.py`, invoked by `bin/omarchy-gtk-apply`) and `src/theme.js`. Test fixtures (themes and reference token snapshots) live in `tests/fixtures/`.
 
 The showcase uses ES modules; each page lives in `src/pages/` and shared helpers in `src/components/`.
 

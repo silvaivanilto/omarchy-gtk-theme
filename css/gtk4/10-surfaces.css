@@ -48,3 +48,7 @@ infobar > revealer > box { background: var(--om-normal-fill); color: var(--om-fg
 infobar.info > revealer > box { border-left: 2px solid var(--om-accent); }
 infobar.warning > revealer > box { border-left: 2px solid var(--om-warning); }
 infobar.error > revealer > box { border-left: 2px solid var(--om-urgent); }
+.app-notification { background-image: none; }
+/* Neutral badges are foreground glass; .needs-attention keeps libadwaita's accent / accent-fg variables. */
+indicatorbin.badge:not(.needs-attention) > indicator, view-switcher-sidebar .indicator:not(.needs-attention) { background: var(--om-selected-fill); }
+indicatorbin.badge:not(.needs-attention) > indicator > label, view-switcher-sidebar .indicator:not(.needs-attention) > label { color: var(--om-fg); }

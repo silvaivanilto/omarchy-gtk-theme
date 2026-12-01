@@ -1,5 +1,7 @@
 /* Layer 3: Lists, Menus, Tabs, Sidebars, Calendar — Folio visual alignment */
 list, listview, columnview, gridview, treeview { background: transparent; color: var(--om-fg); border: none; }
+/* GtkTreeView draws expander tree lines with border-left-color and grid lines with border-top-color. */
+treeview.view { border-left-color: var(--om-faint); border-top-color: var(--om-track); }
 list.boxed-list, listview.boxed-list, list.content, list.boxed-list-separate > row { background: var(--om-normal-fill); color: var(--om-fg); border-radius: {{R}}px; border: 1px solid var(--om-track); }
 frame list.boxed-list, frame listview.boxed-list, frame list.content, .frame list.boxed-list, .frame listview.boxed-list, .frame list.content { border: none; }
 list > row, listview > row, gridview > child, columnview > listview > row, flowbox > flowboxchild { border-radius: {{R}}px; padding: 0; min-height: {{s_popupRowHeight}}px; background: transparent; border: none; }

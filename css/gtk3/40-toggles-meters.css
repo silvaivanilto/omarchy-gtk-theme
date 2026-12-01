@@ -36,6 +36,7 @@ progressbar progress { background-color: {{accent}}; border-radius: {{meter_r}}p
 progressbar.vertical trough, progressbar.vertical progress { min-width: {{s_meterThickness}}px; min-height: 0; }
 progressbar:disabled progress { background-color: {{faint}}; }
 progressbar text { color: {{dim}}; font-size: {{f_caption}}px; }
+progressbar { color: {{dim}}; }
 levelbar trough { background-color: {{track}}; border-radius: {{meter_r}}px; min-height: {{s_meterThickness}}px; border: none; padding: 0; }
 levelbar.vertical trough { min-width: {{s_meterThickness}}px; min-height: 0; }
 levelbar block { border: none; border-radius: {{meter_r}}px; }

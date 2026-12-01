@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import shutil
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 from omarchy_gtk.css import generate_gtk3_css, generate_gtk4_css
@@ -14,11 +16,13 @@ from omarchy_gtk.desktop import (
     MARK_BEGIN,
     _systemctl_user,
     apply_state,
+    remove_outputs,
     sync_gtk_settings_ini,
-    update_import_block,
 )
 from omarchy_gtk.fsutil import write_if_changed
 from omarchy_gtk.icons import ICON_STAMP_NAME, sync_symbolic_folder_icons
+from omarchy_gtk.libreoffice import status_line as libreoffice_status_line
+from omarchy_gtk.libreoffice import sync_startcenter
 from omarchy_gtk.tokens import _xdg_dir, resolve_state
 from omarchy_gtk.watch import watch_loop
 
@@ -58,9 +62,8 @@ def sync_omarchy_hooks(config_home: Path, uninstall: bool) -> list[Path]:
 
 
 def sync_watch_service(config_home: Path, enable: bool, quiet: bool) -> None:
-    unit_dir = config_home / "systemd/user"
     unit_name = WATCH_UNIT
-    unit_path = unit_dir / unit_name
+    unit_path = config_home / "systemd/user" / unit_name
     has_systemctl = _is_live_config(config_home) and bool(shutil.which("systemctl"))
 
     if not enable:
@@ -73,13 +76,16 @@ def sync_watch_service(config_home: Path, enable: bool, quiet: bool) -> None:
         return
 
     apply_bin = str(BIN_DIR / "omarchy-gtk-apply")
-    unit_dir.mkdir(parents=True, exist_ok=True)
+    quoted_bin = '"' + apply_bin.replace("\\", "\\\\").replace('"', '\\"') + '"'
     unit_content = (
         "[Unit]\n"
         "Description=Omarchy GTK3/GTK4 live theme & rounding watcher\n"
-        "After=graphical-session.target\n\n"
+        "PartOf=graphical-session.target\n"
+        "After=graphical-session.target\n"
+        # Skip cleanly (instead of crash-looping) if the repository was moved or deleted.
+        f"ConditionPathExists={apply_bin}\n\n"
         "[Service]\n"
-        f"ExecStart={apply_bin} --watch --quiet\n"
+        f"ExecStart={quoted_bin} --watch --quiet\n"
         "Restart=on-failure\n"
         "RestartSec=2\n\n"
         "[Install]\n"
@@ -95,24 +101,29 @@ def sync_watch_service(config_home: Path, enable: bool, quiet: bool) -> None:
         print(f"Enabled systemd user watcher: {unit_path}")
 
 
-def sync_baseline_style_css(quiet: bool) -> int:
-    """Regenerate src/style.css from the bundled Tokyo Night fixture (radius 0, monospace)."""
-    tokyo = ROOT_DIR / "tests/fixtures/themes/tokyo-night"
-    if not tokyo.is_dir():
-        print(f"omarchy-gtk-apply: fixture not found: {tokyo}", file=sys.stderr)
-        return 1
-    saved = {k: os.environ.get(k) for k in ("OMARCHY_GTK_THEME_DIR", "OMARCHY_GTK_ROUNDING", "OMARCHY_GTK_FONT_FAMILY")}
+@contextlib.contextmanager
+def _temp_env(**values: str) -> Iterator[None]:
+    """Set environment variables for the duration of the block, then restore them."""
+    saved = {k: os.environ.get(k) for k in values}
+    os.environ.update(values)
     try:
-        os.environ["OMARCHY_GTK_THEME_DIR"] = str(tokyo)
-        os.environ["OMARCHY_GTK_ROUNDING"] = "0"
-        os.environ["OMARCHY_GTK_FONT_FAMILY"] = "monospace"
-        css = generate_gtk4_css(resolve_state())
+        yield
     finally:
         for k, v in saved.items():
             if v is None:
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+
+
+def sync_baseline_style_css(quiet: bool) -> int:
+    """Regenerate src/style.css from the bundled Tokyo Night fixture (radius 0, monospace)."""
+    tokyo = ROOT_DIR / "tests/fixtures/themes/tokyo-night"
+    if not tokyo.is_dir():
+        print(f"omarchy-gtk-apply: fixture not found: {tokyo}", file=sys.stderr)
+        return 1
+    with _temp_env(OMARCHY_GTK_THEME_DIR=str(tokyo), OMARCHY_GTK_ROUNDING="0", OMARCHY_GTK_FONT_FAMILY="monospace"):
+        css = generate_gtk4_css(resolve_state())
     target = ROOT_DIR / "src/style.css"
     changed = write_if_changed(target, css)
     if not quiet:
@@ -154,6 +165,7 @@ def print_status(config_home: Path) -> int:
         ("Icons", icons_line),
         ("Hooks", ", ".join(p.parent.name for p in hooks) if hooks else "not installed"),
         ("Watcher", watcher),
+        ("LO colors", libreoffice_status_line()),
     ]
     for label, value in rows:
         print(f"{label + ':':<11}{value}")
@@ -203,16 +215,13 @@ def main() -> int:
         return print_status(config_home)
 
     if args.uninstall:
-        update_import_block(gtk4_dir / "gtk.css", "", uninstall=True)
-        update_import_block(gtk3_dir / "gtk.css", "", uninstall=True)
-        (gtk4_dir / "omarchy.css").unlink(missing_ok=True)
-        (gtk3_dir / "omarchy.css").unlink(missing_ok=True)
-        (gtk3_dir / "omarchy-libreoffice.css").unlink(missing_ok=True)
-        (gtk3_dir / "omarchy-xdg-portal.css").unlink(missing_ok=True)
+        remove_outputs(gtk4_dir, gtk3_dir)
         sync_gtk_settings_ini(gtk4_dir, None)
         sync_gtk_settings_ini(gtk3_dir, None)
         sync_omarchy_hooks(config_home, uninstall=True)
         sync_symbolic_folder_icons({}, _xdg_dir("XDG_DATA_HOME", ".local/share"), uninstall=True)
+        if sync_startcenter(None, uninstall=True) == "deferred" and not args.quiet:
+            print("LibreOffice is running: close it and run --uninstall again to restore its Start Center colors.")
         sync_watch_service(config_home, enable=False, quiet=args.quiet)
         if not args.quiet:
             print("Removed Omarchy GTK3/GTK4 CSS overrides.")
@@ -241,8 +250,6 @@ def main() -> int:
         return watch_loop(gtk4_dir, gtk3_dir, args.quiet)
 
     state = resolve_state()
-    source = "live"
-
     if args.dump_tokens:
         sys.stdout.write(json.dumps(state["tokens"], indent=2) + "\n")
         return 0
@@ -253,5 +260,5 @@ def main() -> int:
         sys.stdout.write(generate_gtk3_css(state))
         return 0
 
-    apply_state(state, gtk4_dir, gtk3_dir, source, args.quiet, always_log=True)
+    apply_state(state, gtk4_dir, gtk3_dir, "live", args.quiet, always_log=True)
     return 0

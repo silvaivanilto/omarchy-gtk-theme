@@ -21,24 +21,12 @@ export function applyMargins(widget, padY, padX = padY) {
 export function bindThemeSpacing(widget, applyFn) {
     const ref = new WeakRef(widget);
     applyFn(themeController.state.spacing, widget, themeController.state);
-    let unsubscribe = null;
-    unsubscribe = themeController.subscribe(state => {
+    const unsubscribe = themeController.subscribe(state => {
         const w = ref.deref();
-        if (!w) {
-            if (unsubscribe) {
-                unsubscribe();
-                unsubscribe = null;
-            }
-            return;
-        }
-        applyFn(state.spacing, w, state);
+        if (w) applyFn(state.spacing, w, state);
+        else unsubscribe();
     });
-    widget.connect('destroy', () => {
-        if (unsubscribe) {
-            unsubscribe();
-            unsubscribe = null;
-        }
-    });
+    widget.connect('destroy', () => unsubscribe());
     return widget;
 }
 

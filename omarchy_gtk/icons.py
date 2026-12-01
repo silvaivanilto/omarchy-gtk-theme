@@ -271,18 +271,30 @@ def nearest_papirus_folder_color(accent_hex: str) -> str:
     return min(PAPIRUS_FOLDER_COLORS, key=lambda name: dist(PAPIRUS_FOLDER_COLORS[name]))
 
 
-def _link_aliases(entries: list[tuple[str, str]], known: dict[str, str]) -> dict[str, str]:
-    """Follow up to three levels of `name -> target name` symlinks onto names already in `known`."""
+def _link_closure(entries: list[tuple[str, str]], known: set[str] | dict[str, str]) -> dict[str, str]:
+    """Symlinks (`name -> target name`) that reach a `known` name in up to three hops, mapped to their direct target."""
     out: dict[str, str] = {}
     for _ in range(3):
         added = False
         for name, target_name in entries:
             if name not in known and name not in out and (target_name in known or target_name in out):
-                out[name] = known.get(target_name, out.get(target_name, ""))
+                out[name] = target_name
                 added = True
         if not added:
             break
     return out
+
+
+def _link_aliases(entries: list[tuple[str, str]], known: dict[str, str]) -> dict[str, str]:
+    """Like `_link_closure`, but each alias maps to the value of the `known` name it finally reaches."""
+    closure = _link_closure(entries, known)
+
+    def final(name: str) -> str:
+        while name in closure:
+            name = closure[name]
+        return known[name]
+
+    return {name: final(name) for name in closure}
 
 
 def _symlink_entries(directory: Path, skip: set[str]) -> list[tuple[str, str]]:
@@ -407,16 +419,7 @@ def _plan_papirus_places(active_theme: str, fg_hex: str, color: str) -> Plan:
                         raw = entry.read_text(encoding="utf-8", errors="replace")
                         if "ColorScheme-Text" in raw:
                             files[entry.name] = _recolor_symbolic_svg(raw, fg_hex)
-                link_names: dict[str, str] = {}
-                for _ in range(3):
-                    added = False
-                    for name, target in links:
-                        if name not in files and name not in link_names and (target in files or target in link_names):
-                            link_names[name] = target
-                            added = True
-                    if not added:
-                        break
-                small = (files, link_names)
+                small = (files, _link_closure(links, files))
             files, link_names = small
             for fname, svg in files.items():
                 plan[f"{prefix}/{fname}"] = ("file", svg)
@@ -600,7 +603,8 @@ def sync_symbolic_folder_icons(state: dict, data_home: Path, uninstall: bool = F
         return changed
 
     key = _stamp_key(state)
-    if current and stamp.get("key") == key and all(os.path.lexists(icons_root / rel) for rel in old_files):
+    # `exists` (not `lexists`) so a link left dangling by an icon package update forces a resync.
+    if current and stamp.get("key") == key and all(os.path.exists(icons_root / rel) for rel in old_files):
         return False
 
     plan = {rel: entry for rel, entry in plan_icon_overlay(state).items() if not _is_user_theme(icons_root, rel.split("/", 1)[0])}

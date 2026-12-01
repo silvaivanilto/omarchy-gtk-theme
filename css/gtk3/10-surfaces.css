@@ -70,3 +70,7 @@ infobar > revealer > box { background-color: {{normal_fill}}; color: {{fg}}; bor
 infobar.info > revealer > box { border-left: 2px solid {{accent}}; }
 infobar.warning > revealer > box { border-left: 2px solid {{warning}}; }
 infobar.error > revealer > box { border-left: 2px solid {{urgent}}; }
+infobar > revealer > box label { color: {{fg}}; }
+.app-notification, .app-notification.frame { background-image: none; background-color: {{popup_bg}}; color: {{popup_fg}}; {{b_popup_thin}} border-top-width: 0; border-radius: 0 0 {{R}}px {{R}}px; padding: {{s_md}}px; }
+.app-notification border, .app-notification.frame border { border: none; }
+.sidebar:not(separator), stacksidebar.sidebar { background-color: {{chrome_bg}}; }

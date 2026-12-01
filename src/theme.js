@@ -34,14 +34,18 @@ function rgbaCss(c, alphaOverride = null) {
     return `rgba(${Math.round(c.r)}, ${Math.round(c.g)}, ${Math.round(c.b)}, ${a.toFixed(4)})`;
 }
 
-function rgbaHex(c) {
-    const h = n => clamp(Math.round(n), 0, 255).toString(16).padStart(2, '0');
-    return `#${h(c.r)}${h(c.g)}${h(c.b)}`;
+function byteHex(n) {
+    return clamp(Math.round(n), 0, 255).toString(16).padStart(2, '0');
 }
 
+/** `#rrggbb` (opaque). */
+function rgbaHex(c) {
+    return `#${byteHex(c.r)}${byteHex(c.g)}${byteHex(c.b)}`;
+}
+
+/** `#rrggbbaa`, the token JSON serialization. */
 function hexRgba(c) {
-    const h = n => clamp(Math.round(n), 0, 255).toString(16).padStart(2, '0');
-    return `#${h(c.r)}${h(c.g)}${h(c.b)}${h(clamp(c.a, 0, 1) * 255)}`;
+    return `${rgbaHex(c)}${byteHex(clamp(c.a, 0, 1) * 255)}`;
 }
 
 function withAlpha(c, a) {
@@ -180,67 +184,49 @@ function darkerColor(c, factor) {
     return {r: toByte(rr), g: toByte(gg), b: toByte(bb), a: c.a};
 }
 
+function fromHex(rgb, alpha) {
+    return {
+        r: parseInt(rgb.slice(0, 2), 16),
+        g: parseInt(rgb.slice(2, 4), 16),
+        b: parseInt(rgb.slice(4, 6), 16),
+        a: alpha ? parseInt(alpha, 16) / 255 : 1,
+    };
+}
+
+function fromDecimal(m, alpha = 1) {
+    return {
+        r: Math.min(255, Number(m[1])),
+        g: Math.min(255, Number(m[2])),
+        b: Math.min(255, Number(m[3])),
+        a: alpha,
+    };
+}
+
+const RGB_DEC = String.raw`\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*`;
+const COLOR_PATTERNS = [
+    [/^#([0-9a-f]{6})([0-9a-f]{2})?$/i, m => fromHex(m[1], m[2])],
+    [/^#([0-9a-f]{3})$/i, m => fromHex(m[1].replace(/./g, '$&$&'))],
+    // Hyprland: 0xAARRGGBB, rgba(RRGGBB[AA]) and rgb(RRGGBB).
+    [/^0x([0-9a-f]{2})([0-9a-f]{6})$/i, m => fromHex(m[2], m[1])],
+    [/^rgba\(([0-9a-f]{6})([0-9a-f]{2})?\)$/i, m => fromHex(m[1], m[2])],
+    [/^rgb\(([0-9a-f]{6})\)$/i, m => fromHex(m[1])],
+    [new RegExp(`^rgb\\(${RGB_DEC}\\)$`, 'i'), m => fromDecimal(m)],
+    [
+        new RegExp(
+            `^rgba\\(${RGB_DEC},\\s*((?:\\d+(?:\\.\\d+)?|\\.\\d+))\\s*\\)$`,
+            'i'
+        ),
+        m => fromDecimal(m, clamp(Number(m[4]), 0, 1)),
+    ],
+];
+
+/** Parse `#rgb`, `#rrggbb[aa]`, Hyprland `0xaarrggbb` / `rgb[a](rrggbb[aa])`, and CSS `rgb()` / `rgba()`. */
 export function parseColor(raw) {
     if (!raw) return null;
     const s = raw.trim();
-    const hex = s.match(/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/);
-    if (hex) {
-        const v = hex[1];
-        if (v.length === 3) {
-            return {
-                r: parseInt(v[0] + v[0], 16),
-                g: parseInt(v[1] + v[1], 16),
-                b: parseInt(v[2] + v[2], 16),
-                a: 1,
-            };
-        }
-        return {
-            r: parseInt(v.slice(0, 2), 16),
-            g: parseInt(v.slice(2, 4), 16),
-            b: parseInt(v.slice(4, 6), 16),
-            a: v.length === 8 ? parseInt(v.slice(6, 8), 16) / 255 : 1,
-        };
-    }
-    const hex0x = s.match(/^0x([0-9a-fA-F]{8})$/i);
-    if (hex0x) {
-        const v = hex0x[1];
-        return {
-            r: parseInt(v.slice(2, 4), 16),
-            g: parseInt(v.slice(4, 6), 16),
-            b: parseInt(v.slice(6, 8), 16),
-            a: parseInt(v.slice(0, 2), 16) / 255,
-        };
-    }
-    const hyprHex = s.match(/^rgba?\(([0-9a-fA-F]{6})([0-9a-fA-F]{2})?\)$/i);
-    if (hyprHex) {
-        const v = hyprHex[1];
-        if (s.toLowerCase().startsWith('rgb(') && hyprHex[2]) return null;
-        return {
-            r: parseInt(v.slice(0, 2), 16),
-            g: parseInt(v.slice(2, 4), 16),
-            b: parseInt(v.slice(4, 6), 16),
-            a: hyprHex[2] ? parseInt(hyprHex[2], 16) / 255 : 1,
-        };
-    }
-    const rgb3 = s.match(/^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/i);
-    if (rgb3) {
-        return {
-            r: clamp(Number(rgb3[1]), 0, 255),
-            g: clamp(Number(rgb3[2]), 0, 255),
-            b: clamp(Number(rgb3[3]), 0, 255),
-            a: 1,
-        };
-    }
-    const rgba = s.match(
-        /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*((?:\d+(?:\.\d+)?|\.\d+))\s*\)$/i
-    );
-    if (rgba) {
-        return {
-            r: clamp(Number(rgba[1]), 0, 255),
-            g: clamp(Number(rgba[2]), 0, 255),
-            b: clamp(Number(rgba[3]), 0, 255),
-            a: clamp(Number(rgba[4]), 0, 1),
-        };
+    for (const [re, build] of COLOR_PATTERNS) {
+        const m = s.match(re);
+        if (m) return build(m);
     }
     return null;
 }
@@ -531,38 +517,58 @@ function resolveMonospaceFamily() {
     return info.family;
 }
 
+const ANGLE_RE = /^(-?\d+(?:\.\d+)?)deg$/i;
+const FALSY = ['false', '0', 'no', 'off'];
+const TRANSPARENT = {r: 0, g: 0, b: 0, a: 0};
+
+function xdgDir(envKey, ...defaultRel) {
+    return (
+        GLib.getenv(envKey) ||
+        GLib.build_filenamev([GLib.get_home_dir(), ...defaultRel])
+    );
+}
+
+const stateHomeDir = () => xdgDir('XDG_STATE_HOME', '.local', 'state');
+const configHomeDir = () => xdgDir('XDG_CONFIG_HOME', '.config');
+
+function timesAlpha(c, a) {
+    return {r: c.r, g: c.g, b: c.b, a: clamp(c.a * clamp(a, 0, 1), 0, 1)};
+}
+
+/** Mirror of `resolve_state()` in omarchy_gtk/tokens.py (validated against tests/fixtures/expected). */
 export function resolveFallbackState() {
     const pinnedDir = envOpt('THEME_DIR');
-    const home = GLib.get_home_dir();
-    const stateHome =
-        GLib.getenv('XDG_STATE_HOME') ||
-        GLib.build_filenamev([home, '.local', 'state']);
-    const configHome =
-        GLib.getenv('XDG_CONFIG_HOME') ||
-        GLib.build_filenamev([home, '.config']);
+    const configHome = configHomeDir();
     const stateCurrent = GLib.build_filenamev([
-        stateHome,
+        stateHomeDir(),
         'omarchy',
         'current',
     ]);
     const themeDir = pinnedDir || GLib.build_filenamev([stateCurrent, 'theme']);
-    const colorsPath = GLib.build_filenamev([themeDir, 'colors.toml']);
-    const colorsText = readTextFile(colorsPath);
+    const colorsText = readTextFile(
+        GLib.build_filenamev([themeDir, 'colors.toml'])
+    );
     if (!colorsText) return null;
 
     const colors = parseTomlFlat(colorsText);
-    const themeShell = parseTomlFlat(
-        readTextFile(GLib.build_filenamev([themeDir, 'shell.toml']))
-    );
-    const userShell = pinnedDir
-        ? {}
-        : parseTomlFlat(
-              readTextFile(
-                  GLib.build_filenamev([configHome, 'omarchy', 'shell.toml'])
-              )
-          );
-    const shell = {...themeShell, ...userShell};
+    const shell = {
+        ...parseTomlFlat(
+            readTextFile(GLib.build_filenamev([themeDir, 'shell.toml']))
+        ),
+        ...(pinnedDir
+            ? {}
+            : parseTomlFlat(
+                  readTextFile(
+                      GLib.build_filenamev([
+                          configHome,
+                          'omarchy',
+                          'shell.toml',
+                      ])
+                  )
+              )),
+    };
 
+    // Palette: Omarchy keys first, then the legacy colorN terminal keys, then built-in defaults.
     const pickColor = (keys, fallback) => {
         for (const k of keys) {
             const parsed = parseColor(colors[k]);
@@ -570,11 +576,9 @@ export function resolveFallbackState() {
         }
         return {...fallback};
     };
-
     const mode =
         (colors.mode || '').toLowerCase() === 'light' ? 'light' : 'dark';
     const isDark = mode === 'dark';
-
     const fg = pickColor(['foreground', 'color7'], DEFAULTS.foreground);
     const bg = pickColor(['background', 'color0'], DEFAULTS.background);
     const accent = pickColor(['accent', 'color4'], fg);
@@ -582,7 +586,6 @@ export function resolveFallbackState() {
     const muted = pickColor(['muted', 'color8'], fg);
     const success = pickColor(['green', 'color2'], DEFAULTS.success);
     const warning = pickColor(['yellow', 'color3'], DEFAULTS.warning);
-
     const textDim =
         parseColor(colors.dark_foreground || colors.dark_fg) ||
         (isDark ? darkerColor(fg, 1.5) : mixColor(fg, bg, 1 / 3));
@@ -590,53 +593,43 @@ export function resolveFallbackState() {
         parseColor(colors.muted || colors.color8) ||
         (isDark ? darkerColor(fg, 2.0) : mixColor(fg, bg, 0.5));
 
+    // Hyprland-driven shape and motion; a pinned fixture theme stays deterministic.
     const envRounding = envOpt('ROUNDING');
-    const radius = Math.max(
-        0,
-        Math.round(
-            envRounding !== null
-                ? Number(envRounding) || 0
-                : pinnedDir
-                  ? 0
-                  : readHyprOption('decoration:rounding', 0)
-        )
-    );
-
+    let radius = 0;
+    if (envRounding !== null) radius = Number(envRounding) || 0;
+    else if (!pinnedDir) radius = readHyprOption('decoration:rounding', 0);
+    radius = Math.max(0, Math.round(radius));
     const envReduce = envOpt('REDUCE_MOTION');
     const reduceMotion =
         envReduce !== null
             ? envReduce === '1'
-            : pinnedDir
-              ? false
-              : readHyprOption('animations:enabled', 1) === 0;
+            : !pinnedDir && readHyprOption('animations:enabled', 1) === 0;
 
+    // Type and spacing scale.
     const baseSize = Math.max(
         1,
         Math.round(Number(shell['font.base-size'] ?? 12)) || 12
     );
     const scaleRaw = Number(shell['spacing.scale'] ?? 1);
     const scaleNum = Number.isFinite(scaleRaw) ? Math.max(0, scaleRaw) : 1;
-    const scaleWithFont = !['false', '0', 'no', 'off'].includes(
+    const scaleWithFont = !FALSY.includes(
         String(shell['spacing.scale-with-font'] || 'true').toLowerCase()
     );
     const spacingScale = scaleNum * (scaleWithFont ? baseSize / 12 : 1);
     const spaceScaled = px =>
         px <= 0 ? 0 : Math.max(1, Math.round(px * spacingScale));
+    const explicitPx = raw => {
+        if (raw === undefined || raw === '') return null;
+        const n = Number(raw);
+        return Number.isFinite(n) ? Math.round(n) : null;
+    };
     const spTok = (key, basePx) => {
-        const raw = shell[`spacing.${key}`];
-        if (raw !== undefined) {
-            const n = Number(raw);
-            if (Number.isFinite(n)) return Math.max(0, Math.round(n));
-        }
-        return spaceScaled(basePx);
+        const px = explicitPx(shell[`spacing.${key}`]);
+        return px !== null ? Math.max(0, px) : spaceScaled(basePx);
     };
     const fpTok = (key, mult) => {
-        const raw = shell[`font.${key}`];
-        if (raw !== undefined) {
-            const n = Number(raw);
-            if (Number.isFinite(n)) return Math.max(1, Math.round(n));
-        }
-        return Math.max(1, Math.round(baseSize * mult));
+        const px = explicitPx(shell[`font.${key}`]);
+        return Math.max(1, px !== null ? px : Math.round(baseSize * mult));
     };
 
     const themeName =
@@ -646,13 +639,7 @@ export function resolveFallbackState() {
                   GLib.build_filenamev([stateCurrent, 'theme.name'])
               )?.trim()) || 'custom';
 
-    const timesAlpha = (c, a) => ({
-        r: c.r,
-        g: c.g,
-        b: c.b,
-        a: clamp(c.a * clamp(a, 0, 1), 0, 1),
-    });
-
+    // shell.toml lookups: `section.key` values may reference other keys, roles or literal colors.
     const rolesMap = {
         foreground: fg,
         text: fg,
@@ -660,11 +647,16 @@ export function resolveFallbackState() {
         urgent,
         muted,
         background: bg,
-        transparent: {r: 0, g: 0, b: 0, a: 0},
+        transparent: TRANSPARENT,
     };
-
+    const shellGet = (section, key) => {
+        let val = shell[`${section}.${key}`];
+        if (val === undefined && section === 'controls')
+            val = shell[`style.${key}`];
+        return (val || '').trim();
+    };
     const resolveRef = raw => {
-        let cur = (raw || '').trim();
+        let cur = raw.trim();
         const seen = new Set();
         while (
             cur &&
@@ -679,145 +671,84 @@ export function resolveFallbackState() {
         }
         return cur;
     };
-
-    const shellGet = (section, key) => {
-        let val = shell[`${section}.${key}`];
-        if (val === undefined && section === 'controls')
-            val = shell[`style.${key}`];
-        return (val || '').trim();
+    const roleOrColor = raw => rolesMap[raw.toLowerCase()] || parseColor(raw);
+    // First non-angle word of a gradient value (`accent 45deg` -> `accent`).
+    const firstColorToken = raw => {
+        const s = raw.trim();
+        if (!s || parseColor(s)) return s;
+        return s.split(/\s+/).find(word => !ANGLE_RE.test(word)) ?? s;
     };
-
+    const shellColor = (section, key) =>
+        firstColorToken(resolveRef(firstColorToken(shellGet(section, key))));
     const alphaOf = (section, key, fb) => {
         const raw = shellGet(section, key);
         if (!raw) return fb;
         const n = Number(raw);
         return Number.isFinite(n) ? clamp(n, 0, 1) : fb;
     };
-
-    const firstColorToken = raw => {
-        const s = (raw || '').trim();
-        if (!s || parseColor(s)) return s;
-        for (const word of s.split(/\s+/)) {
-            if (!/^-?\d+(?:\.\d+)?deg$/i.test(word)) return word;
-        }
-        return s;
-    };
-
-    const composed = (section, key, alphaKey, fbCol, fbAlpha) => {
-        const a = alphaOf(section, alphaKey, fbAlpha);
-        const raw = firstColorToken(
-            resolveRef(firstColorToken(shellGet(section, key)))
+    const composed = (section, key, alphaKey, fbCol, fbAlpha) =>
+        timesAlpha(
+            roleOrColor(shellColor(section, key)) || fbCol,
+            alphaOf(section, alphaKey, fbAlpha)
         );
-        const role = raw.toLowerCase();
-        if (role in rolesMap) return timesAlpha(rolesMap[role], a);
-        const parsed = parseColor(raw);
-        if (parsed) return timesAlpha(parsed, a);
-        return timesAlpha(fbCol, a);
-    };
-
-    const flatColor = (section, key, fbCol) => {
-        const raw = firstColorToken(
-            resolveRef(firstColorToken(shellGet(section, key)))
-        );
-        const role = raw.toLowerCase();
-        if (role in rolesMap) return rolesMap[role];
-        return parseColor(raw) || fbCol;
-    };
-
-    const cssColor = (raw, opacity, fbCol) => {
-        const s = raw.trim();
-        if (!s) return null;
-        const role = s.toLowerCase();
-        if (role in rolesMap) return timesAlpha(rolesMap[role], opacity);
-        const parsed = parseColor(s);
-        if (parsed) return timesAlpha(parsed, opacity);
-        return fbCol;
-    };
-
-    const parseBorderValue = (raw, fbCol, opacity, widths, legacyGrad = '') => {
-        const fbRgba = timesAlpha(fbCol, opacity);
-        const cleaned = raw.trim();
+    const flatColor = (section, key, fbCol) =>
+        roleOrColor(shellColor(section, key)) || fbCol;
+    const stateColor = (key, fb) =>
+        roleOrColor(resolveRef(shellGet('controls', key))) || fb;
+    const gradientTokens = (text, opacity, fbCol) => {
         let angle = 0;
         const cols = [];
-        if (!cleaned) {
-            cols.push(fbRgba);
-        } else {
-            for (const tok of cleaned.split(/\s+/)) {
-                const mAng = tok.match(/^(-?\d+(?:\.\d+)?)deg$/i);
-                if (mAng) {
-                    angle = Number(mAng[1]);
-                    continue;
-                }
-                const col = cssColor(tok, opacity, fbCol);
-                if (col) cols.push(col);
+        for (const tok of text.trim().split(/\s+/).filter(Boolean)) {
+            const mAng = tok.match(ANGLE_RE);
+            if (mAng) {
+                angle = Number(mAng[1]);
+                continue;
             }
-            if (cols.length === 0) cols.push(fbRgba);
+            const col = roleOrColor(tok);
+            cols.push(col ? timesAlpha(col, opacity) : fbCol);
         }
-        let gradient =
-            cols.length > 1 ? {angle, colors: cols.map(hexRgba)} : null;
-        if (!gradient && legacyGrad.trim()) {
-            let legAngle = 0;
-            const legCols = [];
-            for (const tok of legacyGrad.trim().split(/\s+/)) {
-                const mAng = tok.match(/^(-?\d+(?:\.\d+)?)deg$/i);
-                if (mAng) {
-                    legAngle = Number(mAng[1]);
-                    continue;
-                }
-                const col = cssColor(tok, opacity, cols[0]);
-                if (col) legCols.push(col);
-            }
-            if (legCols.length > 1) {
-                gradient = {angle: legAngle, colors: legCols.map(hexRgba)};
-            }
-        }
-        return {color: hexRgba(cols[0]), widths, gradient};
+        return [angle, cols];
     };
-
     const widthsFor = (section, prefix, fbWidths) => {
         const w = parseWidthList(shellGet(section, prefix), fbWidths);
-        const sides = ['top', 'right', 'bottom', 'left'];
-        sides.forEach((side, idx) => {
-            const sval = shellGet(section, `${prefix}-${side}`);
-            if (sval) {
-                const n = Number(sval);
-                if (Number.isFinite(n)) w[idx] = Math.max(0, Math.round(n));
-            }
+        ['top', 'right', 'bottom', 'left'].forEach((side, idx) => {
+            const px = explicitPx(shellGet(section, `${prefix}-${side}`));
+            if (px !== null) w[idx] = Math.max(0, px);
         });
         return w;
     };
-
-    const stateColor = (key, fb) => {
-        const raw = resolveRef(shellGet('controls', key));
-        const val = raw.toLowerCase();
-        if (val in rolesMap) return rolesMap[val];
-        return parseColor(raw) || fb;
-    };
-
-    const controlBorder = (prefix, fbCol, opacity, fbW) => {
-        const raw = resolveRef(shellGet('controls', `${prefix}-border`));
-        const legacy = shellGet('controls', `${prefix}-border-gradient`);
-        const w = widthsFor('controls', `${prefix}-border-width`, [
+    // Border color, per-side widths and optional gradient (inline, or legacy `*-border-gradient`).
+    const borderSpec = (section, prefix, fbCol, opacity, fbW) => {
+        const widths = widthsFor(section, `${prefix}border-width`, [
             fbW,
             fbW,
             fbW,
             fbW,
         ]);
-        return parseBorderValue(raw, fbCol, opacity, w, legacy);
+        let [angle, cols] = gradientTokens(
+            resolveRef(shellGet(section, `${prefix}border`)),
+            opacity,
+            fbCol
+        );
+        if (cols.length === 0) cols = [timesAlpha(fbCol, opacity)];
+        let gradCols = cols;
+        if (cols.length < 2) {
+            [angle, gradCols] = gradientTokens(
+                shellGet(section, `${prefix}border-gradient`),
+                opacity,
+                cols[0]
+            );
+        }
+        const gradient =
+            gradCols.length > 1 ? {angle, colors: gradCols.map(hexRgba)} : null;
+        return {color: hexRgba(cols[0]), widths, gradient};
     };
 
-    const surfaceBorder = (section, fbCol, fbW) => {
-        const opacity = alphaOf(section, 'border-alpha', 1.0);
-        const raw = resolveRef(shellGet(section, 'border'));
-        const legacy = shellGet(section, 'border-gradient');
-        const w = widthsFor(section, 'border-width', [fbW, fbW, fbW, fbW]);
-        return parseBorderValue(raw, fbCol, opacity, w, legacy);
-    };
-
+    // Control states: pressed > focus > hover-cursor > selected > normal (focus mirrors hover by default).
     const normalBase = stateColor('normal-color', fg);
     const hoverBase = stateColor('hover-cursor-color', fg);
     const focusRaw = shellGet('controls', 'focus-color').toLowerCase();
-    const focusBase = ['hover', 'hover-cursor', 'inherit', ''].includes(
+    const focusBase = ['', 'hover', 'hover-cursor', 'inherit'].includes(
         focusRaw
     )
         ? hoverBase
@@ -826,51 +757,67 @@ export function resolveFallbackState() {
     const pressedBase = stateColor('pressed-color', hoverBase);
     const selectionBase = stateColor('selection-color', fg);
 
-    const normalWBase = widthsFor(
+    const normalW = widthsFor(
         'controls',
         'normal-border-width',
         [1, 1, 1, 1]
     )[0];
-    const hoverWBase = widthsFor('controls', 'hover-cursor-border-width', [
-        normalWBase,
-        normalWBase,
-        normalWBase,
-        normalWBase,
+    const hoverW = widthsFor('controls', 'hover-cursor-border-width', [
+        normalW,
+        normalW,
+        normalW,
+        normalW,
     ])[0];
-
-    const normalFillA = alphaOf('controls', 'normal-fill-alpha', 0.04);
-    const normalBA = alphaOf('controls', 'normal-border-alpha', 0.4);
     const hoverFillA = alphaOf('controls', 'hover-cursor-fill-alpha', 0.08);
-    const hoverBA = alphaOf('controls', 'hover-cursor-border-alpha', 0.25);
-    const focusFillA = alphaOf('controls', 'focus-fill-alpha', hoverFillA);
-    const focusBA = alphaOf('controls', 'focus-border-alpha', hoverBA);
-    const selectedFillA = alphaOf('controls', 'selected-fill-alpha', 0.18);
-    const selectedBA = alphaOf('controls', 'selected-border-alpha', 1.0);
-    const pressedFillA = alphaOf('controls', 'pressed-fill-alpha', 0.22);
-    const selectionFillA = alphaOf('controls', 'selection-fill-alpha', 0.35);
+    const hoverBorderA = alphaOf('controls', 'hover-cursor-border-alpha', 0.25);
+    const control = (base, fillKey, fillFb) =>
+        hexRgba(timesAlpha(base, alphaOf('controls', fillKey, fillFb)));
 
-    const normalBorderSpec = controlBorder('normal', normalBase, normalBA, 1);
-    const hoverBorderSpec = controlBorder(
-        'hover-cursor',
+    const normalBorder = borderSpec(
+        'controls',
+        'normal-',
+        normalBase,
+        alphaOf('controls', 'normal-border-alpha', 0.4),
+        1
+    );
+    const hoverBorder = borderSpec(
+        'controls',
+        'hover-cursor-',
         hoverBase,
-        hoverBA,
-        normalWBase
+        hoverBorderA,
+        normalW
     );
-    const focusBorderSpec = controlBorder(
-        'focus',
+    const focusBorder = borderSpec(
+        'controls',
+        'focus-',
         focusBase,
-        focusBA,
-        hoverWBase
+        alphaOf('controls', 'focus-border-alpha', hoverBorderA),
+        hoverW
     );
-    const selectedBorderSpec = controlBorder(
-        'selected',
+    const selectedBorder = borderSpec(
+        'controls',
+        'selected-',
         selectedBase,
-        selectedBA,
+        alphaOf('controls', 'selected-border-alpha', 1.0),
         0
     );
 
-    const surfDefaultW = Math.max(2, ...normalBorderSpec.widths);
+    // Floating surfaces.
+    const surfDefaultW = Math.max(2, ...normalBorder.widths);
     const menuScrim = composed('menu', 'scrim', 'scrim-alpha', bg, 0.5);
+    const surface = (section, borderFb, borderW) => ({
+        background: hexRgba(
+            composed(section, 'background', 'background-alpha', bg, 1.0)
+        ),
+        text: hexRgba(flatColor(section, 'text', fg)),
+        border: borderSpec(
+            section,
+            '',
+            borderFb,
+            alphaOf(section, 'border-alpha', 1.0),
+            borderW
+        ),
+    });
     const lang = pinnedDir
         ? 'en'
         : languageCode(
@@ -938,71 +885,37 @@ export function resolveFallbackState() {
             },
             controls: {
                 normal: {
-                    fill: hexRgba(timesAlpha(normalBase, normalFillA)),
-                    border: normalBorderSpec,
+                    fill: control(normalBase, 'normal-fill-alpha', 0.04),
+                    border: normalBorder,
                     text: hexRgba(fg),
                 },
                 hover: {
-                    fill: hexRgba(timesAlpha(hoverBase, hoverFillA)),
-                    border: hoverBorderSpec,
+                    fill: control(hoverBase, 'hover-cursor-fill-alpha', 0.08),
+                    border: hoverBorder,
                     text: hexRgba(fg),
                 },
                 focus: {
-                    fill: hexRgba(timesAlpha(focusBase, focusFillA)),
-                    border: focusBorderSpec,
+                    fill: control(focusBase, 'focus-fill-alpha', hoverFillA),
+                    border: focusBorder,
                     text: hexRgba(fg),
                 },
                 selected: {
-                    fill: hexRgba(timesAlpha(selectedBase, selectedFillA)),
-                    border: selectedBorderSpec,
+                    fill: control(selectedBase, 'selected-fill-alpha', 0.18),
+                    border: selectedBorder,
                     text: hexRgba(selectedBase),
                 },
                 pressed: {
-                    fill: hexRgba(timesAlpha(pressedBase, pressedFillA)),
+                    fill: control(pressedBase, 'pressed-fill-alpha', 0.22),
                 },
                 selection: {
-                    fill: hexRgba(timesAlpha(selectionBase, selectionFillA)),
+                    fill: control(selectionBase, 'selection-fill-alpha', 0.35),
                 },
             },
             surfaces: {
-                popups: {
-                    background: hexRgba(
-                        composed(
-                            'popups',
-                            'background',
-                            'background-alpha',
-                            bg,
-                            1.0
-                        )
-                    ),
-                    text: hexRgba(flatColor('popups', 'text', fg)),
-                    border: surfaceBorder('popups', accent, surfDefaultW),
-                },
-                tooltip: {
-                    background: hexRgba(
-                        composed(
-                            'tooltip',
-                            'background',
-                            'background-alpha',
-                            bg,
-                            1.0
-                        )
-                    ),
-                    text: hexRgba(flatColor('tooltip', 'text', fg)),
-                    border: surfaceBorder('tooltip', fg, 1),
-                },
+                popups: surface('popups', accent, surfDefaultW),
+                tooltip: surface('tooltip', fg, 1),
                 menu: {
-                    background: hexRgba(
-                        composed(
-                            'menu',
-                            'background',
-                            'background-alpha',
-                            bg,
-                            1.0
-                        )
-                    ),
-                    text: hexRgba(flatColor('menu', 'text', fg)),
-                    border: surfaceBorder('menu', fg, surfDefaultW),
+                    ...surface('menu', fg, surfDefaultW),
                     scrim: hexRgba(menuScrim),
                     selectedBackground: hexRgba(
                         composed(
@@ -1025,6 +938,71 @@ export function resolveFallbackState() {
         },
     };
 }
+
+// ---------------------------------------------------------------------------
+// CSS templates (css/, shared with omarchy_gtk/css.py)
+// ---------------------------------------------------------------------------
+
+const CSS_DIR = GLib.build_filenamev([
+    GLib.path_get_dirname(
+        GLib.path_get_dirname(import.meta.url.replace('file://', ''))
+    ),
+    'css',
+]);
+const _templateCache = new Map();
+
+/** A template file, or every `*.css` of a directory joined in name order (cached). */
+function readTemplate(relPath) {
+    if (_templateCache.has(relPath)) return _templateCache.get(relPath);
+    const path = GLib.build_filenamev([CSS_DIR, relPath]);
+    let text;
+    if (GLib.file_test(path, GLib.FileTest.IS_DIR)) {
+        const iter = Gio.File.new_for_path(path).enumerate_children(
+            'standard::name',
+            Gio.FileQueryInfoFlags.NONE,
+            null
+        );
+        const names = [];
+        let info;
+        while ((info = iter.next_file(null)) !== null) {
+            if (info.get_name().endsWith('.css')) names.push(info.get_name());
+        }
+        iter.close(null);
+        text = names
+            .sort()
+            .map(name => readTextFile(GLib.build_filenamev([path, name])))
+            .join('\n');
+    } else {
+        text = readTextFile(path);
+    }
+    _templateCache.set(relPath, text);
+    return text;
+}
+
+function renderTemplate(relPath, ctx) {
+    return readTemplate(relPath).replace(/\{\{(\w+)\}\}/g, (_, k) => {
+        if (!(k in ctx)) {
+            throw new Error(`Missing CSS template placeholder: {{${k}}}`);
+        }
+        return String(ctx[k]);
+    });
+}
+
+/** libadwaita named colors mapped onto the --om-* tokens. */
+function adwaitaVars(chromeBg, bgZero) {
+    return renderTemplate('gtk4-adwaita-vars.css', {
+        chrome_bg: chromeBg,
+        bg_zero: bgZero,
+    })
+        .split('\n')
+        .filter(line => line && !line.startsWith('/*'));
+}
+
+// ---------------------------------------------------------------------------
+// Borders
+// ---------------------------------------------------------------------------
+
+const NO_BORDER = {color: '#00000000', widths: [0, 0, 0, 0], gradient: null};
 
 function borderIsNone(b) {
     return Math.max(...(b.widths || [0, 0, 0, 0])) <= 0;
@@ -1162,102 +1140,9 @@ export function buildColorsCss(state) {
         `  --om-urgent-fill: ${rgbaCss(withAlpha(urgent, 0.22))};`,
         `  --om-urgent-border: ${rgbaCss(withAlpha(urgent, 0.56))};`,
         `  --om-accent-fill: ${rgbaCss(withAlpha(accent, 0.18))};`,
-        '  --disabled-opacity: 100%;',
-        '  --window-bg-color: var(--om-bg);',
-        '  --window-fg-color: var(--om-fg);',
-        `  --view-bg-color: ${chromeBg};`,
-        '  --view-fg-color: var(--om-fg);',
-        `  --headerbar-bg-color: ${chromeBg};`,
-        '  --headerbar-fg-color: var(--om-fg);',
-        `  --headerbar-backdrop-color: ${chromeBg};`,
-        '  --headerbar-border-color: var(--om-track);',
-        `  --headerbar-shade-color: ${bgZero};`,
-        `  --headerbar-darker-shade-color: ${bgZero};`,
-        `  --sidebar-bg-color: ${chromeBg};`,
-        '  --sidebar-fg-color: var(--om-fg);',
-        `  --sidebar-backdrop-color: ${chromeBg};`,
-        '  --sidebar-border-color: var(--om-track);',
-        `  --sidebar-shade-color: ${bgZero};`,
-        `  --secondary-sidebar-bg-color: ${chromeBg};`,
-        '  --secondary-sidebar-fg-color: var(--om-fg);',
-        `  --secondary-sidebar-backdrop-color: ${chromeBg};`,
-        '  --secondary-sidebar-border-color: var(--om-track);',
-        `  --secondary-sidebar-shade-color: ${bgZero};`,
-        '  --card-bg-color: var(--om-normal-fill);',
-        '  --card-fg-color: var(--om-fg);',
-        `  --card-shade-color: ${bgZero};`,
-        '  --dialog-bg-color: var(--om-bg);',
-        '  --dialog-fg-color: var(--om-fg);',
-        '  --popover-bg-color: var(--om-popup-bg);',
-        '  --popover-fg-color: var(--om-popup-fg);',
-        `  --popover-shade-color: ${bgZero};`,
-        '  --overview-bg-color: var(--om-bg);',
-        '  --overview-fg-color: var(--om-fg);',
-        '  --thumbnail-bg-color: var(--om-bg);',
-        '  --thumbnail-fg-color: var(--om-fg);',
-        `  --shade-color: ${bgZero};`,
-        '  --scrollbar-outline-color: var(--om-bg);',
-        '  --border-color: var(--om-normal-border);',
-        '  --accent-color: var(--om-accent);',
-        '  --accent-bg-color: var(--om-accent);',
-        '  --accent-fg-color: var(--om-accent-fg);',
-        '  --destructive-color: var(--om-urgent);',
-        '  --destructive-bg-color: var(--om-urgent);',
-        '  --destructive-fg-color: var(--om-urgent-fg);',
-        '  --success-color: var(--om-success);',
-        '  --success-bg-color: var(--om-success);',
-        '  --success-fg-color: var(--om-success-fg);',
-        '  --warning-color: var(--om-warning);',
-        '  --warning-bg-color: var(--om-warning);',
-        '  --warning-fg-color: var(--om-warning-fg);',
-        '  --error-color: var(--om-urgent);',
-        '  --error-bg-color: var(--om-urgent);',
-        '  --error-fg-color: var(--om-urgent-fg);',
-        '  --active-toggle-bg-color: var(--om-selected-fill);',
-        '  --active-toggle-fg-color: var(--om-selected-text);',
-        '  --slider-border-color: var(--om-bg);',
+        ...adwaitaVars(chromeBg, bgZero),
     ];
     return `:root {\n${lines.join('\n')}\n}\n`;
-}
-
-const CSS_GTK4_DIR = GLib.build_filenamev([
-    GLib.path_get_dirname(
-        GLib.path_get_dirname(import.meta.url.replace('file://', ''))
-    ),
-    'css',
-    'gtk4',
-]);
-
-const _cssDirCache = new Map();
-
-function renderCssDir(dirPath, ctx) {
-    let template = _cssDirCache.get(dirPath);
-    if (template === undefined) {
-        const dir = Gio.File.new_for_path(dirPath);
-        const iter = dir.enumerate_children(
-            'standard::name',
-            Gio.FileQueryInfoFlags.NONE,
-            null
-        );
-        const names = [];
-        let info;
-        while ((info = iter.next_file(null)) !== null) {
-            const name = info.get_name();
-            if (name.endsWith('.css')) names.push(name);
-        }
-        iter.close(null);
-        names.sort();
-        template = names
-            .map(name => readTextFile(GLib.build_filenamev([dirPath, name])))
-            .join('\n');
-        _cssDirCache.set(dirPath, template);
-    }
-    return template.replace(/\{\{(\w+)\}\}/g, (_, k) => {
-        if (!(k in ctx)) {
-            throw new Error(`Missing CSS template placeholder: {{${k}}}`);
-        }
-        return String(ctx[k]);
-    });
 }
 
 export function buildStructureCss(state) {
@@ -1269,12 +1154,9 @@ export function buildStructureCss(state) {
     const r = Math.min(4, R);
     const fam = (f.resolvedFamily || 'monospace').replace(/"/g, '\\"');
 
-    const reserve = borderReserve([
-        ctrl.normal.border,
-        ctrl.hover.border,
-        ctrl.focus.border,
-        ctrl.selected.border,
-    ]);
+    const reserve = borderReserve(
+        ['normal', 'hover', 'focus', 'selected'].map(k => ctrl[k].border)
+    );
     const allowGrad = R === 0;
     const bNormal = borderDecl(
         ctrl.normal.border,
@@ -1294,12 +1176,7 @@ export function buildStructureCss(state) {
         reserve,
         allowGrad
     );
-    const bNone = borderDecl(
-        {color: '#00000000', widths: [0, 0, 0, 0], gradient: null},
-        'om-normal-border',
-        reserve,
-        false
-    );
+    const bNone = borderDecl(NO_BORDER, 'om-normal-border', reserve, false);
     const selBorderNone = borderIsNone(ctrl.selected.border);
 
     const nb = Math.round(ctrl.normal.border.widths[0] || 0);
@@ -1429,7 +1306,7 @@ export function buildStructureCss(state) {
         sb_thin: Math.max(2, Math.floor(s.scrollbarThickness / 2)),
         tab_close_size: tabCloseSize,
     };
-    return renderCssDir(CSS_GTK4_DIR, ctx);
+    return renderTemplate('gtk4', ctx);
 }
 
 function lerpBorder(a, b, f) {
@@ -1469,25 +1346,17 @@ function lerpControlState(a, b, f) {
 }
 
 function lerpSurface(a, b, f) {
-    return {
-        ...b,
-        background: lerpRgbaHex(a.background, b.background, f),
-        text: lerpRgbaHex(a.text, b.text, f),
-        border: lerpBorder(a.border, b.border, f),
-        ...(b.scrim ? {scrim: lerpRgbaHex(a.scrim, b.scrim, f)} : {}),
-        ...(b.selectedBackground
-            ? {
-                  selectedBackground: lerpRgbaHex(
-                      a.selectedBackground,
-                      b.selectedBackground,
-                      f
-                  ),
-              }
-            : {}),
-        ...(b.selectedText
-            ? {selectedText: lerpRgbaHex(a.selectedText, b.selectedText, f)}
-            : {}),
-    };
+    const out = {...b, border: lerpBorder(a.border, b.border, f)};
+    for (const k of [
+        'background',
+        'text',
+        'scrim',
+        'selectedBackground',
+        'selectedText',
+    ]) {
+        if (k in b) out[k] = lerpRgbaHex(a[k], b[k], f);
+    }
+    return out;
 }
 
 function lerpTokensState(fromState, toState, f) {
@@ -1545,20 +1414,9 @@ function snapshotFromState(state, source, revision) {
         accentHex: rgbaHex(parseColor(tk.palette.accent)),
         urgentHex: rgbaHex(parseColor(tk.palette.urgent)),
         successHex: rgbaHex(parseColor(tk.palette.success)),
-        spacing: {
-            xxs: sp.xxs ?? DEFAULT_SPACING.xxs,
-            xs: sp.xs ?? DEFAULT_SPACING.xs,
-            sm: sp.sm ?? DEFAULT_SPACING.sm,
-            md: sp.md ?? DEFAULT_SPACING.md,
-            lg: sp.lg ?? DEFAULT_SPACING.lg,
-            labelGap: sp.labelGap ?? DEFAULT_SPACING.labelGap,
-            controlGap: sp.controlGap ?? DEFAULT_SPACING.controlGap,
-            rowGap: sp.rowGap ?? DEFAULT_SPACING.rowGap,
-            rowPaddingX: sp.rowPaddingX ?? DEFAULT_SPACING.rowPaddingX,
-            panelGap: sp.panelGap ?? DEFAULT_SPACING.panelGap,
-            panelPadding: sp.panelPadding ?? DEFAULT_SPACING.panelPadding,
-            popupPadding: sp.popupPadding ?? DEFAULT_SPACING.popupPadding,
-        },
+        spacing: Object.fromEntries(
+            Object.entries(DEFAULT_SPACING).map(([k, v]) => [k, sp[k] ?? v])
+        ),
         strings: {...DEFAULT_STRINGS, ...(state.strings || {})},
     };
 }
@@ -1593,6 +1451,7 @@ class ThemeController {
         this._fromState = null;
         this._lastStateJson = null;
         this._lastStructureCss = null;
+        this._dumpedColors = false;
         this._baseProvider = null;
         this._colorsProvider = null;
         this._structureProvider = null;
@@ -1898,12 +1757,8 @@ class ThemeController {
             this._themeDirMonitor = null;
         }
         if (envOpt('THEME_DIR')) return;
-        const home = GLib.get_home_dir();
-        const stateHome =
-            GLib.getenv('XDG_STATE_HOME') ||
-            GLib.build_filenamev([home, '.local', 'state']);
         const themeDir = GLib.build_filenamev([
-            stateHome,
+            stateHomeDir(),
             'omarchy',
             'current',
             'theme',
@@ -1922,14 +1777,9 @@ class ThemeController {
     }
 
     _watchFallback() {
-        const home = GLib.get_home_dir();
         const pinnedDir = envOpt('THEME_DIR');
-        const stateHome =
-            GLib.getenv('XDG_STATE_HOME') ||
-            GLib.build_filenamev([home, '.local', 'state']);
-        const configHome =
-            GLib.getenv('XDG_CONFIG_HOME') ||
-            GLib.build_filenamev([home, '.config']);
+        const stateHome = stateHomeDir();
+        const configHome = configHomeDir();
         const relevantNames = {
             pinned: new Set(['colors.toml', 'shell.toml']),
             current: new Set(['theme', 'theme.name']),

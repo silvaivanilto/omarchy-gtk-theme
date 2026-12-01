@@ -6,7 +6,8 @@ entry:hover, spinbutton:hover, searchentry:hover, passwordentry:hover, .entry:no
 entry:focus-within, spinbutton:focus-within, searchentry:focus-within, passwordentry:focus-within, .entry:not(row):focus-within { background: var(--om-focus-fill); {{b_focus}} }
 entry:disabled, spinbutton:disabled, passwordentry:disabled, searchentry:disabled, .entry:not(row):disabled { color: var(--om-faint); background: transparent; {{b_normal}} border-color: var(--om-track); border-image: none; filter: none; }
 text > placeholder, entry > text > placeholder, entry placeholder { color: var(--om-faint); opacity: 1; }
-entry image, searchentry image { color: var(--om-dim); }
+entry image, searchentry image, spinbutton > image { color: var(--om-dim); opacity: 1; }
+entry > image:hover, spinbutton > image:hover { color: var(--om-fg); }
 entry button, passwordentry button, searchentry button, row.entry button,
 entry button:focus-visible, entry button:disabled,
 passwordentry button:focus-visible, passwordentry button:disabled,

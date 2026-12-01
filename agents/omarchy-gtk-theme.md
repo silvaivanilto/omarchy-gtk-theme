@@ -23,7 +23,7 @@ independente e resolve os tokens por conta própria (`colors.toml`, `shell.toml`
 - Raio: `radius` do Hyprland (padrão 0). Partes pequenas `min(4, radius)`; switches/knobs são os únicos redondos, e switches só
   viram pílula se `radius > 0`.
 - Overrides: `OMARCHY_GTK_THEME_DIR`, `OMARCHY_GTK_ROUNDING`, `OMARCHY_GTK_REDUCE_MOTION`, `OMARCHY_GTK_FONT_FAMILY`, `OMARCHY_GTK_ICON_THEME` (aceita `OMARCHY_UI_*` como fallback).
-- `bin/omarchy-gtk-apply`: também expõe `--dump-tokens` (JSON dos tokens resolvidos) e `--sync-baseline` (regenera `src/style.css`), usa escrita atômica + `flock`, filtra eventos irrelevantes no watcher, reconecta ao `.socket2.sock` do Hyprland a cada 2 s, prefere ícones simbólicos do Papirus (`-gtk-icon-style: symbolic` no GTK 3/4 + Papirus symbolic antes do Adwaita em `omarchy_gtk/icons.py`), e sincroniza pastas/drives Papirus com fast-path por carimbo `.omarchy-gtk-icons.json`. O carimbo (v5) guarda o manifesto de todos os arquivos do overlay: só esses são substituídos ou removidos, e temas de ícones com `index.theme` em `~/.local/share/icons` nunca são tocados. Escritas em `gtk.css`/`settings.ini` seguem symlinks (`omarchy_gtk/fsutil.py`). `gtk-font-name` fica ancorado em 12px → 9pt (o `text-scaling-factor` do Omarchy escala o resto). `--install-hooks` e `--enable-watch` são mutuamente exclusivos; `--status` mostra o que está instalado.
+- `bin/omarchy-gtk-apply`: também expõe `--dump-tokens` (JSON dos tokens resolvidos) e `--sync-baseline` (regenera `src/style.css`), usa escrita atômica + `flock`, filtra eventos irrelevantes no watcher, reconecta ao `.socket2.sock` do Hyprland a cada 2 s, nunca para por falha de aplicação (o erro vai para o journal, sem loop de restart), espera 600 ms em eventos de arquivo do `hypr` para fundir com o `configreloaded`, só grava o `registrymodifications.xcu` do LibreOffice se ele continuar fechado e inalterado desde a leitura (perfil ilegível/não UTF-8 fica intocado), prefere ícones simbólicos do Papirus (`-gtk-icon-style: symbolic` no GTK 3/4 + Papirus symbolic antes do Adwaita em `omarchy_gtk/icons.py`), e sincroniza pastas/drives Papirus com fast-path por carimbo `.omarchy-gtk-icons.json`. O carimbo (v5) guarda o manifesto de todos os arquivos do overlay: só esses são substituídos ou removidos, e temas de ícones com `index.theme` em `~/.local/share/icons` nunca são tocados. Escritas em `gtk.css`/`settings.ini` seguem symlinks (`omarchy_gtk/fsutil.py`). `gtk-font-name` fica ancorado em 12px → 9pt (o `text-scaling-factor` do Omarchy escala o resto). `--install-hooks` e `--enable-watch` são mutuamente exclusivos; `--status` mostra o que está instalado.
 
 ## 3. Filosofia visual (ordem em que agentes mais erram)
 
@@ -50,14 +50,25 @@ independente e resolve os tokens por conta própria (`colors.toml`, `shell.toml`
   em 23 temas x raios 0 e 8). `bin/omarchy-gtk-hook` roda em `theme-set`/`font-set`.
 - `src/theme.js`: controller vivo do showcase (GJS) com os mesmos tokens, registrado em `PRIORITY_USER + 1` para pré-visualizar fixtures/raios/fades mesmo com o tema desktop instalado; `src/style.css`: baseline Tokyo Night standalone (`bin/omarchy-gtk-apply --sync-baseline`).
 - `css/{gtk4,gtk3,apps}/*.css`: templates CSS modulares por grupo de widgets e por aplicativo (`libreoffice-gtk3.css`, `xdg-portal-gtk3.css`), consumidos por `omarchy_gtk/css.py` e `src/theme.js`.
+- `css/gtk4-adwaita-vars.css`: mapeamento das cores nomeadas do libadwaita para os tokens `--om-*` (bloco `:root`), compartilhado pelos dois geradores GTK 4.
 - `bin/omarchy-gtk-snap`: renderiza snapshots PNG headless do showcase via `gtk4-broadwayd` (`[--rounding N] <out.png> [page] [theme-dir]`, isolando `XDG_CONFIG_HOME` para fixtures).
 - **Três geradores GTK 4 devem ficar idênticos**: Python (`generate_gtk4_css`), `theme.js` e `src/style.css`.
   Teste: `test_style_css_matches_tokyo_night_gtk4_baseline` + `gjs -m tests/test_theme.mjs`.
 - Testes: `python3 tests/test_apply_parity.py -v` e `gjs -m tests/test_theme.mjs` (npm pode não estar no PATH).
-- **Regra do usuário**: ao final de qualquer alteração, rodar `bin/omarchy-gtk-apply --install-hooks`.
+- **Regra do usuário**: ao final de qualquer alteração, reaplicar no modo já instalado: ver `bin/omarchy-gtk-apply --status` e rodar
+  `--enable-watch` se `Watcher` estiver instalado/ativo (reinicia o watcher com o código novo), ou `--install-hooks` se `Hooks` estiverem
+  instalados. Nunca trocar de modo sem o usuário pedir: um desativa o outro.
 
 ### Armadilhas conhecidas do GTK 3 (descobertas na prática)
 
+- O provider USER vence o Adwaita **independente da especificidade**: uma regra nossa que case com o nó anula aquela propriedade em todos os estados.
+  Vazamentos vêm de nós ou propriedades que nenhuma regra nossa cobre. `tests/gtk3_color_leaks.py` (teste `Gtk3ColorLeakTests`) detecta isso
+  forçando todos os estados na widget-factory real + seletor de arquivos/diálogos e acusando qualquer cor fora das geradas.
+- O GTK 3 propaga `:selected` para os labels filhos e o Adwaita pinta `label:selected` de branco: manter `label:selected { color: inherit; }`.
+- `GtkTreeView` desenha tree lines com `border-left-color` e grid lines com `border-top-color` (mesmo com `border: none`).
+- Links: o Adwaita colore o label (`button:link > label`, `:visited`, `:hover`), não só o botão.
+- libadwaita (GTK 4) escurece textos secundários com `opacity: var(--dim-opacity)` e alguns ícones com opacidade fixa; como usamos as cores
+  `--om-dim`/`--om-chevron`, manter `--dim-opacity: 100%` e `opacity: 1` nesses nós (senão fica escurecido duas vezes).
 - O parser CSS do GTK 3 **não suporta `:focus-within`** (vira `:focus -within`): usar `:focus`.
 - `Gtk.CssProvider.load_from_data(bytes)` + sinal `parsing-error(provider, section, error)`; teste valida zero erros em todas as fixtures.
 - `-GtkPaned-handle-size` é depreciado (gera erro de parse): desenhar o separador `wide` com `linear-gradient` + `background-size`.
@@ -77,5 +88,5 @@ independente e resolve os tokens por conta própria (`colors.toml`, `shell.toml`
 
 1. Ler `css/` (`gtk4/`, `gtk3/`, `apps/`), `bin/omarchy-gtk-apply` e `src/theme.js` antes de opinar.
 2. Qualquer regra nova de CSS vai para `css/gtk4/` (mantendo `bin/omarchy-gtk-apply`, `src/theme.js` e `src/style.css` idênticos) ou para `css/gtk3/` / `css/apps/`.
-3. Verificar com os testes, comparar com captura visual (mais de um tema/raio) e rodar `--install-hooks` no final.
+3. Verificar com os testes, comparar com captura visual (mais de um tema/raio) e reaplicar no modo instalado no final (`--enable-watch` ou `--install-hooks`, conforme `--status`).
 4. Só afirmar o que foi lido no código ou observado em saída de comando.

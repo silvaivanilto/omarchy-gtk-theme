@@ -38,6 +38,7 @@
   --om-urgent-border: rgba(247, 118, 142, 0.5600);
   --om-accent-fill: rgba(122, 162, 247, 0.1800);
   --disabled-opacity: 100%;
+  --dim-opacity: 100%;
   --window-bg-color: var(--om-bg);
   --window-fg-color: var(--om-fg);
   --view-bg-color: var(--om-bg);
@@ -110,7 +111,7 @@ window.csd, window.csd:backdrop, window.csd.tiled, window.solid-csd, window.soli
 .caption, .subtitle, windowtitle .subtitle, .caption-heading { font-size: 10px; }
 .caption-heading { font-weight: bold; }
 .body, .monospace { font-size: 12px; }
-.dim-label, .subtitle, label.dim-label, row .subtitle, .dimmed { color: var(--om-dim); opacity: 1; }
+.dim-label, .subtitle, label.dim-label, row .subtitle, .dimmed, label.separator { color: var(--om-dim); opacity: 1; }
 label:disabled, *:disabled > label { color: var(--om-faint); }
 selection, *:selected selection, text selection, label selection, entry selection { background-color: var(--om-selection); color: var(--om-fg); }
 link, .link { color: var(--om-accent); }
@@ -165,6 +166,10 @@ infobar > revealer > box { background: var(--om-normal-fill); color: var(--om-fg
 infobar.info > revealer > box { border-left: 2px solid var(--om-accent); }
 infobar.warning > revealer > box { border-left: 2px solid var(--om-warning); }
 infobar.error > revealer > box { border-left: 2px solid var(--om-urgent); }
+.app-notification { background-image: none; }
+/* Neutral badges are foreground glass; .needs-attention keeps libadwaita's accent / accent-fg variables. */
+indicatorbin.badge:not(.needs-attention) > indicator, view-switcher-sidebar .indicator:not(.needs-attention) { background: var(--om-selected-fill); }
+indicatorbin.badge:not(.needs-attention) > indicator > label, view-switcher-sidebar .indicator:not(.needs-attention) > label { color: var(--om-fg); }
 
 /* Layer 2: Controls — Omarchy foreground glass + solid accent suggested-action */
 button { min-height: 14px; min-width: 6px; padding: 6px 10px; border-radius: 0px; background: var(--om-normal-fill); color: var(--om-fg); font-weight: normal; border-style: solid; border-width: 1px 1px 1px 1px; border-color: transparent; border-image: none; }
@@ -196,7 +201,10 @@ splitbutton > button, splitbutton > button:hover, splitbutton > button:focus-vis
 splitbutton > menubutton > button { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 splitbutton > separator { min-width: 0; background: transparent; }
 colorswatch, colorswatch > overlay, colorswatch.top, colorswatch.top > overlay, colorswatch.bottom, colorswatch.bottom > overlay, colorswatch.left, colorswatch.right, colorswatch#add-color-button > overlay, button.color > colorswatch:only-child, button.color > colorswatch:only-child > overlay { border-radius: 0px; }
-menubutton > button > box > arrow, dropdown arrow, combobox arrow, expander-widget > title > expander { color: var(--om-chevron); }
+menubutton > button > box > arrow, dropdown arrow, combobox arrow, expander-widget > title > expander, row.expander image.expander-row-arrow { color: var(--om-chevron); }
+/* libadwaita fades these with opacity on top of their color; the --om-chevron / --om-fg tokens already carry the tone. */
+expander-widget > box > title > expander, row.expander image.expander-row-arrow, popover.menu modelbutton arrow { color: var(--om-chevron); opacity: 1; }
+row image.sidebar-icon, row .sidebar-button { opacity: 1; }
 
 /* Inputs: bordered at rest */
 entry, spinbutton, passwordentry, searchentry, .entry:not(row) { min-height: 30px; padding: 0 10px; border-radius: 0px; background: var(--om-normal-fill); color: var(--om-fg); caret-color: var(--om-fg); border-style: solid; border-width: 1px 1px 1px 1px; border-color: var(--om-normal-border); border-image: none; }
@@ -206,7 +214,8 @@ entry:hover, spinbutton:hover, searchentry:hover, passwordentry:hover, .entry:no
 entry:focus-within, spinbutton:focus-within, searchentry:focus-within, passwordentry:focus-within, .entry:not(row):focus-within { background: var(--om-focus-fill); border-style: solid; border-width: 1px 1px 1px 1px; border-color: var(--om-focus-border); border-image: none; }
 entry:disabled, spinbutton:disabled, passwordentry:disabled, searchentry:disabled, .entry:not(row):disabled { color: var(--om-faint); background: transparent; border-style: solid; border-width: 1px 1px 1px 1px; border-color: var(--om-normal-border); border-image: none; border-color: var(--om-track); border-image: none; filter: none; }
 text > placeholder, entry > text > placeholder, entry placeholder { color: var(--om-faint); opacity: 1; }
-entry image, searchentry image { color: var(--om-dim); }
+entry image, searchentry image, spinbutton > image { color: var(--om-dim); opacity: 1; }
+entry > image:hover, spinbutton > image:hover { color: var(--om-fg); }
 entry button, passwordentry button, searchentry button, row.entry button,
 entry button:focus-visible, entry button:disabled,
 passwordentry button:focus-visible, passwordentry button:disabled,
@@ -296,6 +305,8 @@ scrollbar.overlay-indicator.horizontal:not(.hovering) > range > trough > slider 
 
 /* Layer 3: Lists, Menus, Tabs, Sidebars, Calendar — Folio visual alignment */
 list, listview, columnview, gridview, treeview { background: transparent; color: var(--om-fg); border: none; }
+/* GtkTreeView draws expander tree lines with border-left-color and grid lines with border-top-color. */
+treeview.view { border-left-color: var(--om-faint); border-top-color: var(--om-track); }
 list.boxed-list, listview.boxed-list, list.content, list.boxed-list-separate > row { background: var(--om-normal-fill); color: var(--om-fg); border-radius: 0px; border: 1px solid var(--om-track); }
 frame list.boxed-list, frame listview.boxed-list, frame list.content, .frame list.boxed-list, .frame listview.boxed-list, .frame list.content { border: none; }
 list > row, listview > row, gridview > child, columnview > listview > row, flowbox > flowboxchild { border-radius: 0px; padding: 0; min-height: 28px; background: transparent; border: none; }

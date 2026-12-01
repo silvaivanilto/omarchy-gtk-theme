@@ -23,6 +23,8 @@ notebook > header > tabs > tab button, notebook > header > tabs > tab button:foc
 notebook > header > tabs > tab button:hover { background-color: {{hover_fill}}; color: {{fg}}; border: none; border-image: none; }
 
 list, treeview, treeview.view, iconview.view, placessidebar { background-color: {{chrome_bg}}; color: {{fg}}; border: none; }
+/* GtkTreeView draws expander tree lines with border-left-color and grid lines with border-top-color. */
+treeview.view { border-left-color: {{faint}}; border-top-color: {{track}}; }
 placessidebar > viewport > list, stacksidebar > scrolledwindow > viewport > list { background-color: transparent; color: {{fg}}; border: none; padding: {{s_md}}px 0; }
 list > row, treeview.view, iconview.view, flowbox > flowboxchild { min-height: {{s_popupRowHeight}}px; border-radius: {{R}}px; }
 placessidebar row, placessidebar row:backdrop, stacksidebar row { min-height: {{s_popupRowHeight}}px; border-radius: {{R}}px; margin: 1px {{s_md}}px; padding: 0 {{s_controlPaddingX}}px; color: {{fg}}; }
@@ -37,6 +39,8 @@ list > row:hover, list > row:focus, treeview.view:hover, iconview.view:hover, ic
 list > row:selected, list > row:selected:focus, treeview.view:selected, treeview.view:selected:focus, iconview.view:selected, flowbox > flowboxchild:selected { background-color: {{accent_fill}}; color: {{accent}}; font-weight: bold; }
 placessidebar row:selected, placessidebar row:selected:backdrop, placessidebar row:drop(active):not(:disabled):selected, stacksidebar row:selected { background-color: {{accent_fill}}; color: {{fg}}; font-weight: bold; }
 placessidebar row:selected image.sidebar-icon, placessidebar row:selected image { opacity: 1; color: {{fg}}; }
+button.sidebar-button > image, button.sidebar-button:not(:hover):not(:active) > image, button.sidebar-button:backdrop > image { opacity: 1; color: {{dim}}; }
+button.sidebar-button:hover > image { color: {{fg}}; }
 stacksidebar row:selected label { background-color: transparent; }
 list.boxed-list, list.content, .card { background-color: {{normal_fill}}; color: {{fg}}; border: 1px solid {{track}}; border-radius: {{R}}px; }
 frame list.boxed-list, frame list.content, .frame list.boxed-list, .frame list.content { border: none; }

@@ -28,4 +28,7 @@ splitbutton > button, splitbutton > button:hover, splitbutton > button:focus-vis
 splitbutton > menubutton > button { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 splitbutton > separator { min-width: 0; background: transparent; }
 colorswatch, colorswatch > overlay, colorswatch.top, colorswatch.top > overlay, colorswatch.bottom, colorswatch.bottom > overlay, colorswatch.left, colorswatch.right, colorswatch#add-color-button > overlay, button.color > colorswatch:only-child, button.color > colorswatch:only-child > overlay { border-radius: {{r}}px; }
-menubutton > button > box > arrow, dropdown arrow, combobox arrow, expander-widget > title > expander { color: var(--om-chevron); }
+menubutton > button > box > arrow, dropdown arrow, combobox arrow, expander-widget > title > expander, row.expander image.expander-row-arrow { color: var(--om-chevron); }
+/* libadwaita fades these with opacity on top of their color; the --om-chevron / --om-fg tokens already carry the tone. */
+expander-widget > box > title > expander, row.expander image.expander-row-arrow, popover.menu modelbutton arrow { color: var(--om-chevron); opacity: 1; }
+row image.sidebar-icon, row .sidebar-button { opacity: 1; }

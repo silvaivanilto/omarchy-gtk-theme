@@ -49,48 +49,33 @@ def _parse_finite_float(raw: str | None, fallback: float) -> float:
     return val if math.isfinite(val) else fallback
 
 
+_ANGLE_RE = re.compile(r"(-?\d+(?:\.\d+)?)deg", re.I)
+_RGB_DEC = r"\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*"
+
+
+def _from_hex(rgb: str, alpha: str | None = None) -> RGBA:
+    return (int(rgb[0:2], 16), int(rgb[2:4], 16), int(rgb[4:6], 16), int(alpha, 16) / 255.0 if alpha else 1.0)
+
+
 def _parse_color_token(raw: str | None) -> RGBA | None:
+    """Parse `#rgb`, `#rrggbb[aa]`, Hyprland `0xaarrggbb` / `rgb[a](rrggbb[aa])`, and CSS `rgb()` / `rgba()`."""
     if not raw:
         return None
     s = raw.strip()
-    m = re.fullmatch(r"#([0-9a-fA-F]{6})([0-9a-fA-F]{2})?", s)
-    if m:
-        h = m.group(1)
-        a = int(m.group(2), 16) / 255.0 if m.group(2) else 1.0
-        return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), a)
-    m = re.fullmatch(r"#([0-9a-fA-F]{3})", s)
-    if m:
-        h = m.group(1)
-        return (int(h[0] * 2, 16), int(h[1] * 2, 16), int(h[2] * 2, 16), 1.0)
-    m = re.fullmatch(r"0x([0-9a-fA-F]{8})", s, re.I)
-    if m:
-        h = m.group(1)
-        return (int(h[2:4], 16), int(h[4:6], 16), int(h[6:8], 16), int(h[0:2], 16) / 255.0)
-    m = re.fullmatch(r"rgba\(([0-9a-fA-F]{6})([0-9a-fA-F]{2})?\)", s, re.I)
-    if m:
-        h = m.group(1)
-        a = int(m.group(2), 16) / 255.0 if m.group(2) else 1.0
-        return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), a)
-    m = re.fullmatch(r"rgb\(([0-9a-fA-F]{6})\)", s, re.I)
-    if m:
-        h = m.group(1)
-        return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), 1.0)
-    m = re.fullmatch(r"rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)", s, re.I)
-    if m:
-        return (
-            int(clamp(int(m.group(1)), 0, 255)),
-            int(clamp(int(m.group(2)), 0, 255)),
-            int(clamp(int(m.group(3)), 0, 255)),
-            1.0,
-        )
-    m = re.fullmatch(r"rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*((?:\d+(?:\.\d+)?|\.\d+))\s*\)", s, re.I)
-    if m:
-        return (
-            int(clamp(int(m.group(1)), 0, 255)),
-            int(clamp(int(m.group(2)), 0, 255)),
-            int(clamp(int(m.group(3)), 0, 255)),
-            clamp(float(m.group(4)), 0.0, 1.0),
-        )
+    if m := re.fullmatch(r"#([0-9a-f]{6})([0-9a-f]{2})?", s, re.I):
+        return _from_hex(m[1], m[2])
+    if m := re.fullmatch(r"#([0-9a-f]{3})", s, re.I):
+        return _from_hex("".join(ch * 2 for ch in m[1]))
+    if m := re.fullmatch(r"0x([0-9a-f]{2})([0-9a-f]{6})", s, re.I):
+        return _from_hex(m[2], m[1])
+    if m := re.fullmatch(r"rgba\(([0-9a-f]{6})([0-9a-f]{2})?\)", s, re.I):
+        return _from_hex(m[1], m[2])
+    if m := re.fullmatch(r"rgb\(([0-9a-f]{6})\)", s, re.I):
+        return _from_hex(m[1])
+    if m := re.fullmatch(rf"rgb\({_RGB_DEC}\)", s, re.I):
+        return (min(255, int(m[1])), min(255, int(m[2])), min(255, int(m[3])), 1.0)
+    if m := re.fullmatch(rf"rgba\({_RGB_DEC},\s*((?:\d+(?:\.\d+)?|\.\d+))\s*\)", s, re.I):
+        return (min(255, int(m[1])), min(255, int(m[2])), min(255, int(m[3])), clamp(float(m[4]), 0.0, 1.0))
     return None
 
 
@@ -105,8 +90,18 @@ def rgba_css(c: RGBA, alpha_override: float | None = None) -> str:
     return f"rgba({_round_half_up(c[0])}, {_round_half_up(c[1])}, {_round_half_up(c[2])}, {a:.4f})"
 
 
+def rgba_hex(c: RGBA) -> str:
+    """`#rrggbbaa` serialization used by the token JSON."""
+    return f"#{int(c[0]):02x}{int(c[1]):02x}{int(c[2]):02x}{_round_half_up(clamp(c[3], 0.0, 1.0) * 255):02x}"
+
+
 def with_alpha(c: RGBA, alpha: float) -> RGBA:
     return (c[0], c[1], c[2], clamp(alpha, 0.0, 1.0))
+
+
+def times_alpha(c: RGBA, alpha: float) -> RGBA:
+    """Scale the color's own alpha by `alpha`."""
+    return (c[0], c[1], c[2], clamp(c[3] * clamp(alpha, 0.0, 1.0), 0.0, 1.0))
 
 
 def relative_luminance(c: RGBA) -> float:
@@ -437,6 +432,19 @@ def _parse_width_list(raw: str | None, fb: list[int]) -> list[int]:
     return list(fb)
 
 
+_TRANSPARENT: RGBA = (0, 0, 0, 0.0)
+_FALSY = ("false", "0", "no", "off")
+
+
+def _read_theme_name(theme_dir: Path, state_current: Path, pinned: bool) -> str:
+    if pinned:
+        return theme_dir.resolve().name
+    name_file = state_current / "theme.name"
+    if name_file.is_file():
+        return name_file.read_text(encoding="utf-8", errors="replace").strip()
+    return "custom"
+
+
 def resolve_state() -> dict:
     """Resolve design tokens from colors.toml, shell.toml, Hyprland and fontconfig."""
     from omarchy_gtk.icons import resolve_icon_theme
@@ -449,61 +457,58 @@ def resolve_state() -> dict:
     if not pinned:
         shell.update(parse_toml_flat(_xdg_dir("XDG_CONFIG_HOME", ".config") / "omarchy/shell.toml"))
 
-    fg_hex = kv.get("foreground") or kv.get("color7") or "#cacccc"
-    bg_hex = kv.get("background") or kv.get("color0") or "#101315"
-    ac_hex = kv.get("accent") or kv.get("color4") or fg_hex
-    ur_hex = kv.get("red") or kv.get("color1") or "#a55555"
-    mu_hex = kv.get("muted") or kv.get("color8") or fg_hex
-    su_hex = kv.get("green") or kv.get("color2") or "#7f9f6f"
-    wa_hex = kv.get("yellow") or kv.get("color3") or "#c0a060"
-    fg = parse_hex_rgba(fg_hex, (202, 204, 204, 1.0))
-    bg = parse_hex_rgba(bg_hex, (16, 19, 21, 1.0))
-    ac = parse_hex_rgba(ac_hex, fg)
-    ur = parse_hex_rgba(ur_hex, (165, 85, 85, 1.0))
-    mu = parse_hex_rgba(mu_hex, fg)
+    # Palette: Omarchy keys first, then the legacy colorN terminal keys, then built-in defaults.
     mode = "light" if kv.get("mode", "").lower() == "light" else "dark"
     is_dark = mode == "dark"
+    fg_hex = kv.get("foreground") or kv.get("color7") or "#cacccc"
+    muted_raw = kv.get("muted") or kv.get("color8")
+    fg = parse_hex_rgba(fg_hex, (202, 204, 204, 1.0))
+    bg = parse_hex_rgba(kv.get("background") or kv.get("color0") or "#101315", (16, 19, 21, 1.0))
+    ac = parse_hex_rgba(kv.get("accent") or kv.get("color4") or fg_hex, fg)
+    ur = parse_hex_rgba(kv.get("red") or kv.get("color1") or "#a55555", (165, 85, 85, 1.0))
+    mu = parse_hex_rgba(muted_raw or fg_hex, fg)
+    su = parse_hex_rgba(kv.get("green") or kv.get("color2") or "#7f9f6f", (127, 159, 111, 1.0))
+    wa = parse_hex_rgba(kv.get("yellow") or kv.get("color3") or "#c0a060", (192, 160, 96, 1.0))
     dim_raw = kv.get("dark_foreground") or kv.get("dark_fg")
     dim = parse_hex_rgba(dim_raw, fg) if dim_raw else (darker_color(fg, 1.5) if is_dark else mix_color(fg, bg, 1.0 / 3.0))
-    faint_raw = kv.get("muted") or kv.get("color8")
-    faint = parse_hex_rgba(faint_raw, fg) if faint_raw else (darker_color(fg, 2.0) if is_dark else mix_color(fg, bg, 0.5))
-    hex_rgba = lambda c: f"#{int(c[0]):02x}{int(c[1]):02x}{int(c[2]):02x}{_round_half_up(clamp(c[3], 0.0, 1.0) * 255):02x}"
-    times_alpha = lambda c, a: (c[0], c[1], c[2], clamp(c[3] * clamp(a, 0.0, 1.0), 0.0, 1.0))
+    faint = parse_hex_rgba(muted_raw, fg) if muted_raw else (darker_color(fg, 2.0) if is_dark else mix_color(fg, bg, 0.5))
 
+    # Hyprland-driven shape and motion; a pinned fixture theme stays deterministic.
     r_env = _env_opt("ROUNDING")
-    radius = (
-        max(0, _round_half_up(_parse_finite_float(r_env, 0.0)))
-        if r_env is not None
-        else (0 if pinned else max(0, _round_half_up(_parse_finite_float(str(read_hypr_option("decoration:rounding", 0)), 0.0))))
-    )
+    if r_env is not None:
+        radius = max(0, _round_half_up(_parse_finite_float(r_env, 0.0)))
+    elif pinned:
+        radius = 0
+    else:
+        radius = max(0, _round_half_up(_parse_finite_float(str(read_hypr_option("decoration:rounding", 0)), 0.0)))
     rm_env = _env_opt("REDUCE_MOTION")
-    reduce_motion = (
-        (rm_env == "1")
-        if rm_env is not None
-        else (False if pinned else (read_hypr_option("animations:enabled", 1) == 0))
-    )
+    if rm_env is not None:
+        reduce_motion = rm_env == "1"
+    else:
+        reduce_motion = not pinned and read_hypr_option("animations:enabled", 1) == 0
+
+    # Type and spacing scale.
     base_size = max(1, _round_half_up(_parse_finite_float(shell.get("font.base-size"), 12.0)))
-    sc = max(0.0, _parse_finite_float(shell.get("spacing.scale"), 1.0))
-    scale_with_font = shell.get("spacing.scale-with-font", "true").lower() not in ("false", "0", "no", "off")
-    eff_scale = sc * (base_size / 12.0 if scale_with_font else 1.0)
-    sp_scaled = lambda px: 0 if px <= 0 else max(1, _round_half_up(px * eff_scale))
+    scale = max(0.0, _parse_finite_float(shell.get("spacing.scale"), 1.0))
+    scale_with_font = shell.get("spacing.scale-with-font", "true").lower() not in _FALSY
+    eff_scale = scale * (base_size / 12.0 if scale_with_font else 1.0)
+
+    def sp_scaled(px: int) -> int:
+        return 0 if px <= 0 else max(1, _round_half_up(px * eff_scale))
+
+    def explicit_px(raw: str | None) -> int | None:
+        val = _parse_finite_float(raw, float("nan")) if raw is not None else float("nan")
+        return _round_half_up(val) if math.isfinite(val) else None
 
     def sp_tok(key: str, base_px: int) -> int:
-        raw = shell.get(f"spacing.{key}")
-        if raw is not None:
-            val = _parse_finite_float(raw, float("nan"))
-            if math.isfinite(val):
-                return max(0, _round_half_up(val))
-        return sp_scaled(base_px)
+        px = explicit_px(shell.get(f"spacing.{key}"))
+        return max(0, px) if px is not None else sp_scaled(base_px)
 
     def fp_tok(key: str, mult: float) -> int:
-        raw = shell.get(f"font.{key}")
-        if raw is not None:
-            val = _parse_finite_float(raw, float("nan"))
-            if math.isfinite(val):
-                return max(1, _round_half_up(val))
-        return max(1, _round_half_up(base_size * mult))
+        px = explicit_px(shell.get(f"font.{key}"))
+        return max(1, px if px is not None else _round_half_up(base_size * mult))
 
+    # shell.toml lookups: `section.key` values may reference other keys, roles or literal colors.
     roles_map = {
         "foreground": fg,
         "text": fg,
@@ -511,11 +516,17 @@ def resolve_state() -> dict:
         "urgent": ur,
         "muted": mu,
         "background": bg,
-        "transparent": (0, 0, 0, 0.0),
+        "transparent": _TRANSPARENT,
     }
 
-    def resolve_ref(raw: str | None) -> str:
-        cur = (raw or "").strip()
+    def shell_get(section: str, key: str) -> str:
+        val = shell.get(f"{section}.{key}")
+        if val is None and section == "controls":
+            val = shell.get(f"style.{key}")
+        return (val or "").strip()
+
+    def resolve_ref(raw: str) -> str:
+        cur = raw.strip()
         seen: set[str] = set()
         while cur and "." in cur and " " not in cur and not cur.startswith("#"):
             key = cur.lower()
@@ -525,123 +536,63 @@ def resolve_state() -> dict:
             cur = shell[key].strip()
         return cur
 
-    def shell_get(section: str, key: str) -> str:
-        val = shell.get(f"{section}.{key}")
-        if val is None and section == "controls":
-            val = shell.get(f"style.{key}")
-        return (val or "").strip()
+    def role_or_color(raw: str) -> RGBA | None:
+        return roles_map.get(raw.lower()) or _parse_color_token(raw)
 
-    def alpha_of(section: str, key: str, fb: float) -> float:
-        raw = shell_get(section, key)
-        if not raw:
-            return fb
-        return clamp(_parse_finite_float(raw, fb), 0.0, 1.0)
-
-    def _first_color_token(raw: str) -> str:
+    def first_color_token(raw: str) -> str:
+        """First non-angle word of a gradient value (`accent 45deg` -> `accent`)."""
         s = raw.strip()
         if not s or _parse_color_token(s) is not None:
             return s
-        for word in s.split():
-            if not re.fullmatch(r"-?\d+(?:\.\d+)?deg", word, re.I):
-                return word
-        return s
+        return next((word for word in s.split() if not _ANGLE_RE.fullmatch(word)), s)
+
+    def shell_color(section: str, key: str) -> str:
+        return first_color_token(resolve_ref(first_color_token(shell_get(section, key))))
+
+    def alpha_of(section: str, key: str, fb: float) -> float:
+        raw = shell_get(section, key)
+        return clamp(_parse_finite_float(raw, fb), 0.0, 1.0) if raw else fb
 
     def composed(section: str, key: str, alpha_key: str, fb_col: RGBA, fb_alpha: float) -> RGBA:
-        a = alpha_of(section, alpha_key, fb_alpha)
-        raw = _first_color_token(resolve_ref(_first_color_token(shell_get(section, key))))
-        role = raw.lower()
-        if role in roles_map:
-            return times_alpha(roles_map[role], a)
-        parsed = _parse_color_token(raw)
-        if parsed is not None:
-            return times_alpha(parsed, a)
-        return times_alpha(fb_col, a)
+        return times_alpha(role_or_color(shell_color(section, key)) or fb_col, alpha_of(section, alpha_key, fb_alpha))
 
     def flat_color(section: str, key: str, fb_col: RGBA) -> RGBA:
-        raw = _first_color_token(resolve_ref(_first_color_token(shell_get(section, key))))
-        if raw.lower() in roles_map:
-            return roles_map[raw.lower()]
-        parsed = _parse_color_token(raw)
-        return parsed if parsed is not None else fb_col
-
-    def css_color(raw: str, opacity: float, fb_col: RGBA) -> RGBA | None:
-        s = raw.strip()
-        if not s:
-            return None
-        role = s.lower()
-        if role in roles_map:
-            return times_alpha(roles_map[role], opacity)
-        parsed = _parse_color_token(s)
-        if parsed is not None:
-            return times_alpha(parsed, opacity)
-        return fb_col
-
-    def parse_border_value(raw: str, fb_col: RGBA, opacity: float, widths: list[int], legacy_grad: str = "") -> dict:
-        fb_rgba = times_alpha(fb_col, opacity)
-        cleaned = raw.strip()
-        if not cleaned:
-            colors = [fb_rgba]
-            angle = 0.0
-        else:
-            angle = 0.0
-            colors = []
-            for tok in cleaned.split():
-                m_ang = re.fullmatch(r"(-?\d+(?:\.\d+)?)deg", tok, re.I)
-                if m_ang:
-                    angle = float(m_ang.group(1))
-                    continue
-                col = css_color(tok, opacity, fb_col)
-                if col is not None:
-                    colors.append(col)
-            if not colors:
-                colors = [fb_rgba]
-        grad = {"angle": angle, "colors": [hex_rgba(c) for c in colors]} if len(colors) > 1 else None
-        if grad is None and legacy_grad.strip():
-            leg_colors: list[RGBA] = []
-            leg_angle = 0.0
-            for tok in legacy_grad.strip().split():
-                m_ang = re.fullmatch(r"(-?\d+(?:\.\d+)?)deg", tok, re.I)
-                if m_ang:
-                    leg_angle = float(m_ang.group(1))
-                    continue
-                col = css_color(tok, opacity, colors[0])
-                if col is not None:
-                    leg_colors.append(col)
-            if len(leg_colors) > 1:
-                grad = {"angle": leg_angle, "colors": [hex_rgba(c) for c in leg_colors]}
-        return {"color": hex_rgba(colors[0]), "widths": widths, "gradient": grad}
-
-    def widths_for(section: str, prefix: str, fb_widths: list[int]) -> list[int]:
-        w = _parse_width_list(shell_get(section, prefix), fb_widths)
-        for idx, side in enumerate(("top", "right", "bottom", "left")):
-            sval = shell_get(section, f"{prefix}-{side}")
-            if sval:
-                val = _parse_finite_float(sval, float("nan"))
-                if math.isfinite(val):
-                    w[idx] = max(0, _round_half_up(val))
-        return w
+        return role_or_color(shell_color(section, key)) or fb_col
 
     def state_color(key: str, fb: RGBA) -> RGBA:
-        raw = resolve_ref(shell_get("controls", key))
-        val = raw.lower()
-        if val in roles_map:
-            return roles_map[val]
-        parsed = _parse_color_token(raw)
-        return parsed if parsed is not None else fb
+        return role_or_color(resolve_ref(shell_get("controls", key))) or fb
 
-    def control_border(prefix: str, fb_col: RGBA, opacity: float, fb_w: int) -> dict:
-        raw = resolve_ref(shell_get("controls", f"{prefix}-border"))
-        legacy = shell_get("controls", f"{prefix}-border-gradient")
-        w = widths_for("controls", f"{prefix}-border-width", [fb_w] * 4)
-        return parse_border_value(raw, fb_col, opacity, w, legacy)
+    def gradient_tokens(text: str, opacity: float, fb_col: RGBA) -> tuple[float, list[RGBA]]:
+        angle, colors = 0.0, []
+        for tok in text.split():
+            if m := _ANGLE_RE.fullmatch(tok):
+                angle = float(m[1])
+                continue
+            col = role_or_color(tok)
+            colors.append(times_alpha(col, opacity) if col is not None else fb_col)
+        return angle, colors
 
-    def surface_border(section: str, fb_col: RGBA, fb_w: int) -> dict:
-        opacity = alpha_of(section, "border-alpha", 1.0)
-        raw = resolve_ref(shell_get(section, "border"))
-        legacy = shell_get(section, "border-gradient")
-        w = widths_for(section, "border-width", [fb_w] * 4)
-        return parse_border_value(raw, fb_col, opacity, w, legacy)
+    def widths_for(section: str, prefix: str, fb_widths: list[int]) -> list[int]:
+        widths = _parse_width_list(shell_get(section, prefix), fb_widths)
+        for idx, side in enumerate(("top", "right", "bottom", "left")):
+            px = explicit_px(shell_get(section, f"{prefix}-{side}") or None)
+            if px is not None:
+                widths[idx] = max(0, px)
+        return widths
 
+    def border_spec(section: str, prefix: str, fb_col: RGBA, opacity: float, fb_w: int) -> dict:
+        """Border color, per-side widths and optional gradient (inline, or legacy `*-border-gradient`)."""
+        widths = widths_for(section, f"{prefix}border-width", [fb_w] * 4)
+        angle, colors = gradient_tokens(resolve_ref(shell_get(section, f"{prefix}border")), opacity, fb_col)
+        colors = colors or [times_alpha(fb_col, opacity)]
+        if len(colors) < 2:
+            angle, colors_grad = gradient_tokens(shell_get(section, f"{prefix}border-gradient"), opacity, colors[0])
+        else:
+            colors_grad = colors
+        gradient = {"angle": angle, "colors": [rgba_hex(c) for c in colors_grad]} if len(colors_grad) > 1 else None
+        return {"color": rgba_hex(colors[0]), "widths": widths, "gradient": gradient}
+
+    # Control states: pressed > focus > hover-cursor > selected > normal (focus mirrors hover by default).
     normal_base = state_color("normal-color", fg)
     hover_base = state_color("hover-cursor-color", fg)
     focus_raw = shell_get("controls", "focus-color").lower()
@@ -650,57 +601,51 @@ def resolve_state() -> dict:
     pressed_base = state_color("pressed-color", hover_base)
     selection_base = state_color("selection-color", fg)
 
-    normal_w_base = widths_for("controls", "normal-border-width", [1, 1, 1, 1])[0]
-    hover_w_base = widths_for("controls", "hover-cursor-border-width", [normal_w_base] * 4)[0]
-
-    normal_fill_a = alpha_of("controls", "normal-fill-alpha", 0.04)
-    normal_b_a = alpha_of("controls", "normal-border-alpha", 0.40)
+    normal_w = widths_for("controls", "normal-border-width", [1] * 4)[0]
+    hover_w = widths_for("controls", "hover-cursor-border-width", [normal_w] * 4)[0]
     hover_fill_a = alpha_of("controls", "hover-cursor-fill-alpha", 0.08)
-    hover_b_a = alpha_of("controls", "hover-cursor-border-alpha", 0.25)
-    focus_fill_a = alpha_of("controls", "focus-fill-alpha", hover_fill_a)
-    focus_b_a = alpha_of("controls", "focus-border-alpha", hover_b_a)
-    selected_fill_a = alpha_of("controls", "selected-fill-alpha", 0.18)
-    selected_b_a = alpha_of("controls", "selected-border-alpha", 1.0)
-    pressed_fill_a = alpha_of("controls", "pressed-fill-alpha", 0.22)
-    selection_fill_a = alpha_of("controls", "selection-fill-alpha", 0.35)
+    hover_border_a = alpha_of("controls", "hover-cursor-border-alpha", 0.25)
 
-    normal_border_spec = control_border("normal", normal_base, normal_b_a, 1)
-    hover_border_spec = control_border("hover-cursor", hover_base, hover_b_a, normal_w_base)
-    focus_border_spec = control_border("focus", focus_base, focus_b_a, hover_w_base)
-    selected_border_spec = control_border("selected", selected_base, selected_b_a, 0)
+    def control(base: RGBA, fill_key: str, fill_fb: float) -> str:
+        return rgba_hex(times_alpha(base, alpha_of("controls", fill_key, fill_fb)))
 
-    surf_default_w = max(2, max(normal_border_spec["widths"]))
+    normal_border = border_spec("controls", "normal-", normal_base, alpha_of("controls", "normal-border-alpha", 0.40), 1)
+    hover_border = border_spec("controls", "hover-cursor-", hover_base, hover_border_a, normal_w)
+    focus_border = border_spec("controls", "focus-", focus_base, alpha_of("controls", "focus-border-alpha", hover_border_a), hover_w)
+    selected_border = border_spec("controls", "selected-", selected_base, alpha_of("controls", "selected-border-alpha", 1.0), 0)
+
+    # Floating surfaces.
+    surf_default_w = max(2, max(normal_border["widths"]))
     menu_scrim = composed("menu", "scrim", "scrim-alpha", bg, 0.5)
-    theme_name = (
-        theme_dir.resolve().name
-        if pinned
-        else (
-            (state_current / "theme.name").read_text(encoding="utf-8", errors="replace").strip()
-            if (state_current / "theme.name").is_file()
-            else "custom"
-        )
-    )
+
+    def surface(section: str, border_fb: RGBA, border_w: int) -> dict:
+        return {
+            "background": rgba_hex(composed(section, "background", "background-alpha", bg, 1.0)),
+            "text": rgba_hex(flat_color(section, "text", fg)),
+            "border": border_spec(section, "", border_fb, alpha_of(section, "border-alpha", 1.0), border_w),
+        }
+
     return {
-        "theme": theme_name or "custom",
+        "theme": _read_theme_name(theme_dir, state_current, bool(pinned)) or "custom",
         "iconTheme": resolve_icon_theme(theme_dir),
         "tokens": {
             "mode": mode,
             "radius": radius,
             "reduceMotion": reduce_motion,
             "palette": {
-                "foreground": hex_rgba(fg),
-                "background": hex_rgba(bg),
-                "accent": hex_rgba(ac),
-                "urgent": hex_rgba(ur),
-                "muted": hex_rgba(mu),
-                "success": hex_rgba(parse_hex_rgba(su_hex, (127, 159, 111, 1.0))),
-                "warning": hex_rgba(parse_hex_rgba(wa_hex, (192, 160, 96, 1.0))),
+                "foreground": rgba_hex(fg),
+                "background": rgba_hex(bg),
+                "accent": rgba_hex(ac),
+                "urgent": rgba_hex(ur),
+                "muted": rgba_hex(mu),
+                "success": rgba_hex(su),
+                "warning": rgba_hex(wa),
             },
             "roles": {
-                "textDim": hex_rgba(dim),
-                "textFaint": hex_rgba(faint),
-                "track": hex_rgba(times_alpha(fg, 0.12)),
-                "scrim": hex_rgba(menu_scrim),
+                "textDim": rgba_hex(dim),
+                "textFaint": rgba_hex(faint),
+                "track": rgba_hex(times_alpha(fg, 0.12)),
+                "scrim": rgba_hex(menu_scrim),
             },
             "font": {
                 "resolvedFamily": resolve_font_family(),
@@ -737,17 +682,22 @@ def resolve_state() -> dict:
                 "scrollbarThickness": sp_tok("scrollbar-thickness", 6),
             },
             "controls": {
-                "normal": {"fill": hex_rgba(times_alpha(normal_base, normal_fill_a)), "border": normal_border_spec, "text": hex_rgba(fg)},
-                "hover": {"fill": hex_rgba(times_alpha(hover_base, hover_fill_a)), "border": hover_border_spec, "text": hex_rgba(fg)},
-                "focus": {"fill": hex_rgba(times_alpha(focus_base, focus_fill_a)), "border": focus_border_spec, "text": hex_rgba(fg)},
-                "selected": {"fill": hex_rgba(times_alpha(selected_base, selected_fill_a)), "border": selected_border_spec, "text": hex_rgba(selected_base)},
-                "pressed": {"fill": hex_rgba(times_alpha(pressed_base, pressed_fill_a))},
-                "selection": {"fill": hex_rgba(times_alpha(selection_base, selection_fill_a))},
+                "normal": {"fill": control(normal_base, "normal-fill-alpha", 0.04), "border": normal_border, "text": rgba_hex(fg)},
+                "hover": {"fill": control(hover_base, "hover-cursor-fill-alpha", 0.08), "border": hover_border, "text": rgba_hex(fg)},
+                "focus": {"fill": control(focus_base, "focus-fill-alpha", hover_fill_a), "border": focus_border, "text": rgba_hex(fg)},
+                "selected": {"fill": control(selected_base, "selected-fill-alpha", 0.18), "border": selected_border, "text": rgba_hex(selected_base)},
+                "pressed": {"fill": control(pressed_base, "pressed-fill-alpha", 0.22)},
+                "selection": {"fill": control(selection_base, "selection-fill-alpha", 0.35)},
             },
             "surfaces": {
-                "popups": {"background": hex_rgba(composed("popups", "background", "background-alpha", bg, 1.0)), "text": hex_rgba(flat_color("popups", "text", fg)), "border": surface_border("popups", ac, surf_default_w)},
-                "tooltip": {"background": hex_rgba(composed("tooltip", "background", "background-alpha", bg, 1.0)), "text": hex_rgba(flat_color("tooltip", "text", fg)), "border": surface_border("tooltip", fg, 1)},
-                "menu": {"background": hex_rgba(composed("menu", "background", "background-alpha", bg, 1.0)), "text": hex_rgba(flat_color("menu", "text", fg)), "border": surface_border("menu", fg, surf_default_w), "scrim": hex_rgba(menu_scrim), "selectedBackground": hex_rgba(composed("menu", "selected-background", "selected-background-alpha", fg, 0.08)), "selectedText": hex_rgba(flat_color("menu", "selected-text", ac))},
+                "popups": surface("popups", ac, surf_default_w),
+                "tooltip": surface("tooltip", fg, 1),
+                "menu": {
+                    **surface("menu", fg, surf_default_w),
+                    "scrim": rgba_hex(menu_scrim),
+                    "selectedBackground": rgba_hex(composed("menu", "selected-background", "selected-background-alpha", fg, 0.08)),
+                    "selectedText": rgba_hex(flat_color("menu", "selected-text", ac)),
+                },
             },
             "motion": {"theme": 280, "ease": [0.25, 0.1, 0.25, 1.0]},
         },
