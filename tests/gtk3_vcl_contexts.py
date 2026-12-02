@@ -127,7 +127,7 @@ sepitem = Gtk.SeparatorToolItem(); tb.insert(sepitem, -1)
 btn = Gtk.Button(); tbtn = Gtk.ToolButton(icon_widget=btn); tb.insert(tbtn, -1)
 real["Toolbar"], real["ToolbarSeparator"], real["ToolButton"] = tb, sepitem, btn
 tree = Gtk.TreeView()
-for i in range(3): tree.append_column(Gtk.TreeViewColumn(title="M"))
+for _ in range(3): tree.append_column(Gtk.TreeViewColumn(title="M"))
 fixed.put(tree, 0, 0); real["TreeHeaderButton"] = tree.get_column(1).get_button()
 # Like the GtkSalGraphics constructor: the cache window is only realized (never mapped, so no CSS transitions run),
 # and gtk_widget_show_all() is called on the container.
@@ -191,4 +191,6 @@ out["settings"] = {
     }.items()
 }
 out["alpha"] = {"HelpColor": out["contexts"]["Tooltip"]["normal"]["bg"][3]}
+# TabHeader (notebookbar tab row): LibreOffice draws the header context, whose path carries `.frame`; a radius curves its hairline ends.
+out["radius"] = {"NotebookHeader": S["NotebookHeader"].get_property("border-radius", Gtk.StateFlags.NORMAL)}
 json.dump(out, sys.stdout)

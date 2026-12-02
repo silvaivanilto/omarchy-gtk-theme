@@ -119,6 +119,61 @@ broadwayd :78 & XDG_CONFIG_HOME=$(mktemp -d) GDK_BACKEND=broadway BROADWAY_DISPL
 - **`HighlightColor` / `HighlightTextColor` (Calc cabeçalhos ativos e seleções VCL):** **[local]** `GtkSalGraphics::updateSettings()` em `libvclplug_gtk3lo.so` consulta um `GtkWidgetPath` sintético (`gtk_widget_path_append_type(GTK_TYPE_TEXT_VIEW)` + classe `.view`, **sem** `object_name`, em `GTK_STATE_FLAG_SELECTED`) e descarta o canal alfa em `style_context_get_background_color()`. Se cair na regra genérica `.view:selected` (`accent_fill` + `accent`), vira `accent` opaco sobre `accent` opaco (texto invisível nos cabeçalhos de linha/coluna ativos do Calc). Por isso `libreoffice-gtk3.css` define `GtkTextView.view:selected, GtkTextView.view:focus:selected { background-color: {{highlight_bg}}; color: {{fg}}; }` (visual dos menus, ver seção 11) sem afetar `treeview.view:selected` nem `textview text selection`. O mesmo contexto em estado `NORMAL` define `FieldColor` (`field_bg`, pré-mistura opaca de `normal_fill` sobre `bg` para igualar a linha de entrada do Calc e o editor do Math ao `entry`) e em `INSENSITIVE` define `DarkShadowColor` (`dark_shadow`, suavizando as alças de `SplitWindow` no Math/Calc).
 - **Linha de entrada do Calc (`inputbar.ui`) e classes internas do LO:** `omarchy-libreoffice.css` restaura no final do arquivo as regras embutidas do `libvclplug_gtk3lo.so` que `PRIORITY_USER` sobrescrevia (`button.small-button` incluindo `.flat`/`:disabled`, `toolbar.small-button`, `combobox.novertpad`, `notebook.overflow`), zera `min-height`/`min-width` do slider em `scrolledwindow#monoborder scrollbar` (evitando que o `GtkScrolledWindow` estoure a altura de linha única do `ScInputBarGroup` e corte a borda inferior) e estiliza `scrolledwindow#monoborder.frame` com `field_bg` + `b_normal`/`b_hover`/`b_focus` para alinhar ao combobox `A1` sem halo interno. Toolbars inline da Sidebar (`toolbar.small-button`, `scrolledwindow viewport toolbar`) ficam sem borda/padding, `button.image-button.popup:not(.small-button)` alinha o `⋮` do Start Center ao `cbFilter` sem quebrar `hfmenubutton.ui`, o popup `window#gtk-combobox-popup-window treeview.view` evita `:focus` (que tingia toda a lista), `box#combobox` usa `b_normal`/`b_hover`/`b_focus` completos (com `border-image: none` em `:disabled`), e ícones desabilitados em `toolbutton` recebem `opacity: 0.4`.
 
+- **Janelas de item (`InterimItemWindow`) em barras e notebookbar:** **[local, sondagem CSS no LO 26.8]** o conteúdo do `.ui` fica dentro de
+  `widget > scrolledwindow > viewport > grid > <raiz do .ui>` (o `widget` sem nome é o recorte do plugin gtk3). O LO pinta esse `viewport`
+  com a cor de diálogo, o que gerava blocos escuros atrás dos ícones dos campos de recuo (`svx/ui/paralrspacing.ui`, aba Leiaute do Writer)
+  sobre a cor da notebookbar. `widget > scrolledwindow > viewport { background-color: transparent; }` deixa o fundo do VCL aparecer.
+  Os campos continuam sobre o fundo da janela (decisão do usuário): `box#combobox`/`box#combobox.linked` nesse caminho recebem `bg_opaque`
+  atrás de entry + botão, e `spinbutton` recebe os preenchimentos pré-misturados (`field_bg`, `hover_opaque`, `focus_opaque`).
+  Essas regras levam o `> grid` do caminho (`widget > scrolledwindow > viewport > grid …`): `widget` é o nó de qualquer widget sem nome
+  CSS próprio (`GtkFixed`, `GtkDrawingArea`) e o arquivo vale para todos os apps GTK 3. Só o `viewport` transparente fica sem o `grid`,
+  porque o tema base não pinta `viewport`.
+- **Caixa de nome do Calc (`modules/scalc/ui/posbox.ui`):** **[fonte `sc/source/ui/app/inputwin.cxx`]** a linha de entrada tem altura fixa
+  (`ScTextWndGroup::GetPixelHeightForLines` = altura do texto + 7 px; padding no `monoborder` é recortado). A caixa de nome usa a altura natural
+  do combo (`entry_h`) e ficava mais alta. A raiz `PosBox` é a única vertical (`grid > box.vertical > box#combobox`; as caixas de fonte são
+  horizontais), então a regra zera `min-height`/padding vertical do `entry` e do `button.combo` nela (`min-height: lo_posbox_h` = altura da linha + 5, a mesma fórmula do LO; a altura natural do texto encolhe ~2 px quando o GTK 3 desenha em escala 2 nos monitores 1,25).
+- **Botões de expandir/recolher da linha de entrada do Calc (`inputbar.ui` `down`/`up`, `.small-button` filhos do grid raiz `InputBar`):**
+  **[local, sondagem]** o LO zera o `border-width` deles acima da prioridade USER (fundo e `box-shadow` do tema pegam; borda, mesmo 3px, não).
+  A caixa é desenhada com `box-shadow: inset 0 0 0 {{bw}}px` nas cores de borda do tema (`bc_normal`/`bc_hover`/`bc_focus`) e `field_bg`;
+  seletor `widget > scrolledwindow > viewport > grid > grid > button.small-button` (único `.ui` com small-buttons no grid raiz).
+  O LO também ignora `padding`/`min-width` do botão: a largura (igual ao botão de seta da caixa de nome) vem da margem do `image` interno
+  (`lo_expand_ml`/`lo_expand_mr` = padding do `button.combo` + borda; seletor de descendente, o ícone não é filho direto).
+- **Linha de entrada unida ao botão de expandir (como a caixa de nome):** **[fonte `sc/source/ui/app/inputwin.cxx` `NumLinesChanged`]**
+  expandir só troca qual botão está visível (`down` <-> `up`, ambos com a altura de 1 linha). Nada que o CSS distinga: sem nome,
+  classe nem tamanho novos. Seletores estruturais também não servem: conferido no LO, o botão visível é `:first-child` nos dois
+  estados, porque os irmãos escondidos são ignorados. Um desenho único serve aos dois estados (escolha do usuário):
+    - O campo (`grid > grid > box > scrolledwindow#monoborder`, também com `.frame`, que senão vence por especificidade) tem o lado
+      direito reto.
+    - O botão tem borda completa, cantos `0 R R 0` e `margin-left: -lo_join_overlap` (= 1px do `column_spacing` + borda), então a borda
+      esquerda dele cai sobre a borda direita do campo e vira uma divisória única. A margem precisa de uma regra com
+      `button.small-button.flat`, porque o `margin: 0` restaurado do LO no fim do arquivo vence o seletor sem `.flat`.
+    - Recolhido, fica igual à caixa de nome. Expandido, o botão é uma aba no topo e a borda do campo desce reta a partir da divisória.
+      O canto inferior direito do campo fica reto.
+    - Não use sobreposição maior (por exemplo, o raio, para cobrir um canto inferior direito arredondado): expandido, ela vira um degrau
+      entre a divisória e a borda do campo, e o slider cai embaixo do botão.
+    - O `box` `background` em volta do campo é pintado quadrado na cor do campo pelo LO, com um provider de
+      `background-color` próprio do widget. Sem raio, os cantos dele vazam para fora da curva da borda como quadradinhos claros. Por isso
+      ele recebe a mesma forma do campo (`R 0 0 R`). Afastar o conteúdo com `padding` no `viewport` não adianta: quem vaza é essa caixa,
+      não a área de desenho. O seletor é `grid > grid > button.small-button ~ box`, e não `grid > grid > box`, que pegaria qualquer
+      caixa de outros `.ui` de barra. Ele depende de um botão visível antes da caixa: o LO sempre mostra um dos dois, e o probe mostra o
+      `down`.
+    - Com o mouse sobre o campo expandido, o LO mostra a barra de rolagem vertical na altura inteira mesmo sem nada para rolar. O slider
+      de `scrolledwindow#monoborder` recebe `margin: lo_slider_inset bw` (a horizontal, `bw lo_slider_inset`; `lo_slider_inset` = raio, mínimo 2px), para não grudar na borda nem passar pelos cantos
+      arredondados. Recolhido, o campo não muda de altura.
+    - Os fundos de hover e de pressionado do botão são opacos (`hover_opaque`, `pressed_opaque`): ele cobre a borda do campo, que
+      apareceria através do `hover_fill` translúcido como linha dupla.
+- **Separador das listas de combo (caixa de nome: Gerenciar nomes | intervalos):** `gtk_render_line` usa a `color` de
+  `treeview.view.separator`, que herdava o texto do popup (linha branca). Fica em `track`. A altura do separador vem do LO
+  (`get_popup_height` conta-o como linha inteira), então sobra espaço; a linha fica centrada nele.
+- **Teste de regressão desses seletores:** como dependem da hierarquia interna do plugin gtk3 (`widget > scrolledwindow > viewport > grid`)
+  e da estrutura dos `.ui` (`posbox.ui`, `inputbar.ui`, `paralrspacing.ui`, `fontnamebox.ui`), `LibreOfficeInterimWindowTests`
+  (`tests/gtk3_lo_interim.py`) monta os `.ui` reais dentro dessa hierarquia, troca cada `GtkComboBox` pelo `box#combobox` de
+  `vcl/ui/combobox.ui` (como o `GtkInstanceComboBox`) e compara altura, padding, margens e cores com `css.libreoffice_context()`.
+  Se o LO mudar a estrutura, o teste falha em vez de a regressão passar despercebida.
+- **Testar no LO sem tocar na área de trabalho:** `sway` headless (`WLR_BACKENDS=headless`), `soffice --accept=pipe,...`, trocar abas da
+  notebookbar pela UITest (`org.libreoffice.uitest.UITest`, objeto `ContextContainer`, ação `SELECT` com `POS`) e capturar com `grim`.
+  Sondar nós dando cores diferentes a seletores numa cópia de `gtk-3.0` via `XDG_CONFIG_HOME`.
+
 ## 9. Central de início (perfil do LibreOffice, não CSS)
 
 - **[local `share/registry/main.xcd` + fonte `sfx2/source/control/recentdocsview.cxx`, `UpdateColors()`]** A área de miniaturas/documentos
@@ -155,7 +210,11 @@ broadwayd :78 & XDG_CONFIG_HOME=$(mktemp -d) GDK_BACKEND=broadway BROADWAY_DISPL
   O custo aceito é que a seleção de texto no documento fica cinza-azulada sobre a página branca. Não voltar a usar `accent` sólido + `accent_fg`.
 - **Popups de combo (`window#gtk-combobox-popup-window`) espelham `menu`/`menuitem`:** linhas de `popupRowHeight`, texto no recuo do menuitem
   (`sm + controlPaddingX`, menos os 2px de `xpad`), hover e seleção `accent_fill` + `popup_fg` sem negrito, realce recuado `sm` via `box-shadow` inset
-  (linhas de treeview não têm margin) e respiro vertical na lista.
+  (linhas de treeview não têm margin) e respiro vertical na lista. **Exceção, decisão do usuário: o fundo da lista é `field_bg`, não o do
+  menu.** **[fonte `svtools/source/control/ctrlbox.cxx`, `FontNameBox::CachePreview`]** A caixa de fontes guarda cada prévia não selecionada
+  num `VirtualDevice` preenchido com `FieldColor` opaco, que o plugin gtk3 lê de `GtkTextView.view`. Sobre o fundo do menu, cada nome
+  aparecia dentro de uma caixa. Não mude o `FieldColor` para resolver isso: ele também pinta a linha de entrada do Calc e as prévias de
+  linha e borda. O teste compara o fundo da lista com o `FieldColor`.
 - **[fonte `vcl/unx/gtk3/gtkinst.cxx`, `GtkInstanceComboBox::get_popup_height` + `get_height_rows`]** O LO dimensiona o popup como
   `linhas × altura do renderer + vertical-separator × (linhas + 1)` (`get_height_rows`, só GTK 3). A altura do renderer é a maior
   `gtk_cell_renderer_get_preferred_height` das colunas (`get_height_row`) e o separador é a style property `-GtkTreeView-vertical-separator`

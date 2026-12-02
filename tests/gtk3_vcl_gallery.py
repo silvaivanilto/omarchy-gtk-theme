@@ -57,7 +57,7 @@ def _(cr, x, y, fl): combo(cr, x, y, fl, "Listbox")
 @part("SpinButtons")
 def _(cr, x, y, fl):
     rc(S["Window"], cr, x + 10, y + 8, 100, 28, F.NORMAL); rc(S["Spin"], cr, x + 10, y + 8, 100, 28, fl)
-    for k, bx, icon in (("SpinDown", 54, "list-remove-symbolic"), ("SpinUp", 82, "list-add-symbolic")):
+    for k, bx in (("SpinDown", 54), ("SpinUp", 82)):
         c = S[k]; s = c.get_state(); c.set_state(fl)
         Gtk.render_background(c, cr, x + bx, y + 8, 28, 28); Gtk.render_frame(c, cr, x + bx, y + 8, 28, 28); c.set_state(s)
 @part("Scrollbar H")
@@ -102,6 +102,6 @@ for j, (sn, _) in enumerate(STATES):
 for i, (name, fn) in enumerate(parts):
     y = 24 + i * H
     lay.set_text(name, -1); Gtk.render_layout(win, cr, 6, y + 14, lay)
-    for j, (sn, fl) in enumerate(STATES):
+    for j, (_sn, fl) in enumerate(STATES):
         cr.save(); fn(cr, LW + j * W, y, fl); cr.restore()
 surf.write_to_png(out_png)

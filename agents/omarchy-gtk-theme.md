@@ -79,6 +79,18 @@ independente e resolve os tokens por conta própria (`colors.toml`, `shell.toml`
 - `border-image` gradiente só com `radius == 0`; usar `border_reserve` para não haver relayout.
 - `entry progress` no GTK 3 preenche o campo: reduzir a `border-bottom: 2px solid accent`.
 - O toplevel de menus/combos (`window.background.popup.csd`) pinta `bg` em retângulo: com `radius > 0` aparecia um quadrado fora do canto arredondado do `menu`. Manter `window.popup.csd` (e `window#gtk-combobox-popup-window.csd`) transparentes e `background-clip: border-box` no `menu` e no `scrolledwindow` do combo do LibreOffice, para a borda translúcida manter a cor com `radius == 0`.
+- Grupos `.linked` horizontais ficam separados por `s_xxs`. Grupos verticais de **botões** formam um bloco único, como no Adwaita (decisão do
+  usuário): sem vão entre os botões e só os cantos de fora arredondados. Grupos verticais de campos, spins e combos mantêm o `s_xxs`,
+  porque a borda deles é sempre visível e ficaria dupla. `stackswitcher`/`viewswitcher` verticais também ficam fora do bloco: são desenhados
+  como abas (`50-lists-navigation.css`), com o raio de aba e o vão `s_xxs`.
+    - As larguras de borda ficam reservadas em todos os botões, para que uma mudança de estado não mude o layout. A borda de um botão ativo
+      é transparente, então a divisória é a borda do vizinho que tiver uma. Só dois desativados empilhados desenhariam duas linhas, e por
+      isso o de baixo esconde a de cima (`button:disabled + button:disabled`).
+    - Não sobrepor os botões: duas bordas translúcidas sobrepostas desenham uma linha mais clara, que parece dupla. Não zerar a borda de
+      cima: um desativado abaixo de um ativo ficava aberto em cima, e o layout mudava 1px conforme o estado.
+    - Um `button` logo depois do grupo (`.linked.vertical + button`) ganha `margin-top: s_sm`: no `gtk3-widget-factory` a coluna
+      recortar/copiar/colar + Excluir não tem `spacing` nem folga, e o Excluir encostava no grupo.
+    - Botão ativo é só preenchimento e desativado é só contorno, também dentro do grupo (decisão do usuário).
 - `switch:disabled` herda `color` de `*:disabled`: forçar `color: transparent` (senão aparece o símbolo O/I).
 - `.view`, `textview text`, `textview border`, `placessidebar.frame` precisam de regra própria (vazamento do Adwaita).
 - Gradientes/`background-image` do Adwaita-dark: `background-image: none` explícito nos estados.

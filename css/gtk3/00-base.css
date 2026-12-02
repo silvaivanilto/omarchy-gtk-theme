@@ -29,8 +29,7 @@ label.error:disabled { color: {{faint}}; }
 label.highlight { background-color: {{selection}}; color: {{fg}}; }
 *:disabled, label:disabled { color: {{faint}}; }
 selection, textview text selection, entry selection, label selection { background-color: {{selection}}; color: {{fg}}; }
-*:link, link { color: {{accent}}; }
 /* Adwaita colors the link button's label (`button:link > label`), not just the button, and has :visited/:hover variants. */
-*:link, *:visited, button:link, button:visited, button:link > label, button:visited > label, button:link > label:visited, button:visited > label:visited, *:link:visited, *:link:backdrop, button:link > label:backdrop, button:visited > label:backdrop { color: {{accent}}; }
+link, *:link, *:visited, button:link, button:visited, button:link > label, button:visited > label, button:link > label:visited, button:visited > label:visited, *:link:visited, *:link:backdrop, button:link > label:backdrop, button:visited > label:backdrop { color: {{accent}}; }
 *:link:hover, *:visited:hover, button:link:hover, button:visited:hover, button:link > label:hover, button:visited > label:hover { color: {{accent_hover}}; }
 *:link:disabled, button:link > label:disabled, button:visited > label:disabled { color: {{faint}}; }

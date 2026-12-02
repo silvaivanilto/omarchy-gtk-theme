@@ -1,6 +1,6 @@
 /* Layer 3: Tabs, Lists, Sidebars, Calendar — Folio visual alignment */
 notebook, notebook.frame, notebook > stack, notebook > stack:not(:only-child), notebook > header,
-notebook > header.top, notebook > header.bottom, notebook > header.left, notebook > header.right { background-color: transparent; border: none; padding: 0; }
+notebook > header.top, notebook > header.bottom, notebook > header.left, notebook > header.right { background-color: transparent; border: none; border-radius: 0; padding: 0; }
 notebook > header.top { border-bottom: 1px solid {{track}}; }
 notebook > header.bottom { border-top: 1px solid {{track}}; }
 notebook > header.left { border-right: 1px solid {{track}}; }

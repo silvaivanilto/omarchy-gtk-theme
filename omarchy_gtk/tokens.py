@@ -625,7 +625,7 @@ def resolve_state() -> dict:
     selected_border = border_spec("controls", "selected-", selected_base, alpha_of("controls", "selected-border-alpha", 1.0), 0)
 
     # Floating surfaces.
-    surf_default_w = max(2, max(normal_border["widths"]))
+    surf_default_w = max(2, *normal_border["widths"])
     menu_scrim = composed("menu", "scrim", "scrim-alpha", bg, 0.5)
 
     def surface(section: str, border_fb: RGBA, border_w: int) -> dict:

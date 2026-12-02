@@ -669,10 +669,6 @@ class ApplyTests(unittest.TestCase):
         ef_col, bf_col, _ = probe_combo_entry(Gtk.StateFlags.FOCUSED, Gtk.StateFlags.PRELIGHT)
         self.assertAlmostEqual(ef_col.alpha, bf_col.alpha, places=3)
 
-        # Linked vertical buttons use compact gap (s_xxs = 2px) so they read as a group and don't crowd siblings
-        self.assertIn(".linked.vertical > button:not(:first-child)", css3)
-        self.assertIn("margin-top: 2px; }", css3)
-
         # GTK 3 shadow-type=none GtkFrame puts .flat on border gadget (frame > border.flat), not on frame
         fr_b, _ = probe([("frame", []), ("border", [])], Gtk.StateFlags.NORMAL)
         fr_flat_b, _ = probe([("frame", []), ("border", ["flat"])], Gtk.StateFlags.NORMAL)
@@ -688,6 +684,53 @@ class ApplyTests(unittest.TestCase):
         self.assertEqual(tb_b, (0, 0, 1, 0))
         self.assertEqual(tb_osd_b, (0, 0, 0, 0))
         self.assertEqual(st_b, (1, 0, 0, 0))
+
+        # Vertical linked button groups join into one block (no gap, outer corners only); border widths stay reserved, and only
+        # the lower of two stacked disabled buttons hides its top border (one divider, not two lines)
+        def linked_vertical(index: int, count: int, disabled: tuple[int, ...] = (), node: str = "box") -> tuple[int, int, int, float]:
+            box = Gtk.WidgetPath()
+            pos = box.append_type(Gtk.Box.__gtype__)
+            box.iter_set_object_name(pos, node)
+            box.iter_add_class(pos, "linked")
+            box.iter_add_class(pos, "vertical")
+            siblings = Gtk.WidgetPath()
+            for k in range(count):
+                pos = siblings.append_type(Gtk.Button.__gtype__)
+                siblings.iter_set_object_name(pos, "button")
+                if k in disabled:
+                    siblings.iter_set_state(pos, Gtk.StateFlags.INSENSITIVE)
+            box.append_with_siblings(siblings, index)
+            ctx = Gtk.StyleContext()
+            ctx.set_path(box)
+            ctx.add_provider(provider, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+            st = Gtk.StateFlags.INSENSITIVE if index in disabled else Gtk.StateFlags.NORMAL
+            ctx.set_state(st)
+            top_alpha = ctx.get_property("border-top-color", st).alpha
+            return ctx.get_margin(st).top, ctx.get_border(st).top, ctx.get_property("border-radius", st), top_alpha
+
+        # (margin-top, border-top width, top-left radius, ...)
+        self.assertEqual(linked_vertical(0, 3)[:3], (0, 1, 8), "first button of a vertical linked group: top corners rounded")
+        self.assertEqual(linked_vertical(1, 3)[:3], (0, 1, 0), "middle button: no gap, border width kept")
+        self.assertEqual(linked_vertical(2, 3)[:3], (0, 1, 0), "last button: square top corners")
+        self.assertEqual(linked_vertical(0, 1)[:3], (0, 1, 8), "lone button keeps all corners")
+        self.assertEqual(linked_vertical(1, 3, disabled=(0, 1))[3], 0, "disabled under disabled: top border hidden (single divider)")
+        self.assertGreater(linked_vertical(1, 3, disabled=(1,))[3], 0, "disabled under an enabled button keeps its top border")
+        # vertical stack switchers are tabs (50-lists-navigation.css): they keep the tab radius and the s_xxs gap, not the block shape
+        for k in range(3):
+            self.assertEqual(linked_vertical(k, 3, node="stackswitcher")[::2], (0 if k == 0 else 2, 4), f"vertical stackswitcher button {k}")
+        after = Gtk.WidgetPath()
+        group = Gtk.WidgetPath()
+        pos = group.append_type(Gtk.Box.__gtype__)
+        group.iter_set_object_name(pos, "box")
+        group.iter_add_class(pos, "linked")
+        group.iter_add_class(pos, "vertical")
+        group.iter_set_object_name(group.append_type(Gtk.Button.__gtype__), "button")
+        after.append_type(Gtk.Box.__gtype__)
+        after.append_with_siblings(group, 1)
+        after_ctx = Gtk.StyleContext()
+        after_ctx.set_path(after)
+        after_ctx.add_provider(provider, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+        self.assertGreater(after_ctx.get_margin(Gtk.StateFlags.NORMAL).top, 0, "button right after a vertical linked group touches it")
 
         # Stacked checkbuttons/radiobuttons keep vertical breathing room
         chk_ctx = Gtk.StyleContext()
@@ -1507,6 +1550,84 @@ class LibreOfficeCustomButtonTests(unittest.TestCase):
                 server.wait(timeout=5)
 
 
+def _rgba_list(css_rgba: str) -> list[int]:
+    """`rgba(r, g, b, a)` -> [r, g, b, alpha * 1000], the shape tests/gtk3_lo_interim.py reports."""
+    r, g, b, a = (float(v) for v in css_rgba[css_rgba.index("(") + 1 : -1].split(","))
+    return [round(r), round(g), round(b), round(a * 1000)]
+
+
+class LibreOfficeInterimWindowTests(unittest.TestCase):
+    """Toolbar .ui files inside LibreOffice's InterimItemWindow clip (tests/gtk3_lo_interim.py)."""
+
+    def test_calc_name_box_input_buttons_and_notebookbar_fields(self) -> None:
+        broadwayd = shutil.which("broadwayd")
+        if not broadwayd:
+            self.skipTest("needs broadwayd")
+        ui = Path("/usr/lib/libreoffice/share/config/soffice.cfg")
+        if not all((ui / p).exists() for p in ("modules/scalc/ui/posbox.ui", "modules/scalc/ui/inputbar.ui", "svx/ui/paralrspacing.ui", "svx/ui/fontnamebox.ui")):
+            self.skipTest("needs LibreOffice's .ui files")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            display = f":{31000 + os.getpid() % 9000}"
+            server = subprocess.Popen([broadwayd, display], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                time.sleep(0.5)
+                (tmp_path / "config").mkdir()
+                env = {**os.environ, "GDK_BACKEND": "broadway", "BROADWAY_DISPLAY": display, "XDG_CONFIG_HOME": str(tmp_path / "config")}
+                for theme, mode, rounding in (("tokyo-night", "dark", 0), ("catppuccin-latte", "light", 8)):
+                    with theme_env(FIXTURES_DIR / theme, rounding):
+                        st = tokens.resolve_state()
+                        full_css = "\n".join((css.generate_gtk3_css(st), css.generate_libreoffice_css(st), css.generate_xdg_portal_css(st)))
+                        ctx = css.libreoffice_context(st)
+                    css_file = tmp_path / f"{theme}.css"
+                    css_file.write_text(full_css, encoding="utf-8")
+                    proc = subprocess.run(
+                        [sys.executable, "-I", str(ROOT / "tests/gtk3_lo_interim.py"), str(css_file), mode],
+                        env=env, capture_output=True, text=True, timeout=120,
+                    )
+                    self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
+                    out = json.loads(proc.stdout)
+                    with self.subTest(theme=theme):
+                        for name in ("posbox", "fontnamebox"):
+                            box = out[name].pop("box")
+                            if box["bg_alpha"]:
+                                # an opaque box behind entry + button must follow the fields' rounding, or its square corners show
+                                self.assertEqual(box["radius"], ctx["R"], f"{name} box#combobox corners")
+                        for part, m in out["posbox"].items():
+                            self.assertEqual(m["min_height"], ctx["lo_posbox_h"], f"Name Box {part} height")
+                            self.assertEqual((m["pad_top"], m["pad_bottom"]), (0, 0), f"Name Box {part} vertical padding")
+                        for part, m in out["fontnamebox"].items():
+                            self.assertNotEqual(m["min_height"], ctx["lo_posbox_h"], f"Name Box sizing leaked to the font name {part}")
+                        # input line field, and the square field-colored box behind it (whose corners show unless it is
+                        # rounded too): left side rounded, right side square where the expand button joins
+                        left = 0 if ctx["R"] else 255
+                        line_shape = {"top_left": left, "bottom_left": left, "top_right": 255, "bottom_right": 255}
+                        self.assertEqual(out["inputbar_background_corners"], line_shape, "input line background box corners")
+                        self.assertEqual(out["inputbar_field_corners"], line_shape, "input line field corners")
+                        for bid, m in out["inputbar"].items():
+                            self.assertEqual(m["bg"], _rgba_list(ctx["field_bg"]), f"input line {bid} button background")
+                            # opaque: the button's left edge lies on the field's border, which would show through a translucent fill
+                            self.assertEqual(m["hover_bg"], _rgba_list(ctx["hover_opaque"]), f"input line {bid} button hover")
+                            self.assertEqual(m["active_bg"], _rgba_list(ctx["pressed_opaque"]), f"input line {bid} button pressed")
+                            self.assertEqual(m["image_margin"], [ctx["lo_expand_ml"], ctx["lo_expand_mr"]], f"input line {bid} width")
+                            self.assertEqual(m["margin_left"], -ctx["lo_join_overlap"], f"input line {bid} button not joined to the field")
+                            self.assertEqual(m["radius_top_left"], 0, f"input line {bid} button rounded at the seam")
+                        ins, bw = ctx["lo_slider_inset"], ctx["bw"]
+                        self.assertGreaterEqual(ins, max(2, ctx["R"]), "slider inset clears the rounded corners")
+                        self.assertEqual(out["monoborder_slider"], {"vertical": [ins, bw, ins, bw], "horizontal": [bw, ins, bw, ins]}, "field slider inset")
+                        self.assertEqual(out["popup_separator"], _rgba_list(ctx["track"]), "combo popup separator is not a hairline")
+                        # font previews are cached on an opaque FieldColor fill: the list must be that color, or each row shows a box
+                        self.assertEqual(out["popup_list_bg"], out["field_color"], "combo popup list vs LibreOffice FieldColor")
+                        self.assertEqual(out["field_color"][3], 1000, "FieldColor must be opaque")
+                        lr = out["paralrspacing"]
+                        self.assertEqual(lr["viewport_bg"][3], 0, "InterimItemWindow viewport must be transparent")
+                        self.assertEqual(lr["spin_bg"], _rgba_list(ctx["field_bg"]))
+                        self.assertEqual(lr["spin_hover_bg"], _rgba_list(ctx["hover_opaque"]))
+            finally:
+                server.terminate()
+                server.wait(timeout=5)
+
+
 class LibreOfficeVclContextTests(unittest.TestCase):
     """LibreOffice's own native drawing and system colors (tests/gtk3_vcl_contexts.py rebuilds its synthetic style paths)."""
 
@@ -1543,6 +1664,8 @@ class LibreOfficeVclContextTests(unittest.TestCase):
                         self.assertEqual(out["leaks"], [], "Adwaita colors in LibreOffice's native VCL contexts")
                         # HelpColor must be a real, opaque tooltip background (it turned black when transparent).
                         self.assertEqual(out["alpha"]["HelpColor"], 1.0)
+                        # The notebookbar tab row hairline is the header's bottom border: square ends, even with radius > 0.
+                        self.assertEqual(out["radius"]["NotebookHeader"], 0, "notebook header.frame corners curve the tab hairline")
                         self.assertGreaterEqual(self._contrast(s["HelpTextColor"], s["HelpColor"]), 4.5)
                         for text, back in (("MenuTextColor", "MenuColor"), ("HighlightTextColor", "HighlightColor"),
                                            ("WindowTextColor", "FieldColor"), ("MenuBarTextColor", "MenuBarRolloverColor")):

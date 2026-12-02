@@ -496,6 +496,11 @@ def _over(base: RGBA, top: RGBA) -> RGBA:
 
 def generate_libreoffice_css(state: dict) -> str:
     """GTK 3 add-on for the LibreOffice `gtk3` VCL plugin (loaded after omarchy.css)."""
+    return _render_css_file("apps/libreoffice-gtk3.css", libreoffice_context(state))
+
+
+def libreoffice_context(state: dict) -> dict:
+    """Template values for apps/libreoffice-gtk3.css (also read by the tests to know the expected sizes and colors)."""
     tk = state["tokens"]
     ctrl = tk["controls"]
     pal = tk["palette"]
@@ -527,11 +532,13 @@ def generate_libreoffice_css(state: dict) -> str:
         "selected_fill": css_color(ctrl["selected"]["fill"]),
         "selected_text": css_color(ctrl["selected"]["text"]),
         "pressed": css_color(ctrl["pressed"]["fill"]),
-        "popup_bg": css_color(popups["background"]),
         "popup_fg": css_color(popups["text"]),
         "tip_bg_opaque": rgba_css(_over(bg_opaque, parse_hex_rgba(tk["surfaces"]["tooltip"]["background"]))),
         "tip_fg": css_color(tk["surfaces"]["tooltip"]["text"]),
         "hover_opaque": rgba_css(_over(bg_opaque, parse_hex_rgba(ctrl["hover"]["fill"]))),
+        "focus_opaque": rgba_css(_over(bg_opaque, parse_hex_rgba(ctrl["focus"]["fill"]))),
+        "pressed_opaque": rgba_css(_over(bg_opaque, parse_hex_rgba(ctrl["pressed"]["fill"]))),
+        "bg_opaque": rgba_css(bg_opaque),
         **_popup_row_spacing(s["popupRowHeight"], tk["font"]["body"], s["sm"]),
         # menuitem text inset (margin + padding) minus CellRendererText's 2px xpad
         "pop_row_pad_x": max(0, s["sm"] + s["controlPaddingX"] - 2),
@@ -539,6 +546,20 @@ def generate_libreoffice_css(state: dict) -> str:
         **borders,
         "inner_h": max(0, s["controlHeight"] - 2 * int(reserve[0])),
         "entry_h": _control_metrics(tk)["entry_h"],
+        # Border colors as plain values, for controls whose border-width LibreOffice forces to 0 (drawn as an inset box-shadow).
+        "bc_normal": css_color(ctrl["normal"]["border"]["color"]),
+        "bc_hover": css_color(ctrl["hover"]["border"]["color"]),
+        "bc_focus": css_color(ctrl["focus"]["border"]["color"]),
+        "bw": max(1, int(reserve[0])),
+        # Calc input line expand button: back over the inputbar.ui 1px column spacing plus the field border, so the borders coincide.
+        "lo_join_overlap": 1 + max(1, int(reserve[0])),
+        # Field scrollbar slider inset along its length: clear of the rounded corners, never flush with the border.
+        "lo_slider_inset": max(2, int(tk["radius"])),
+        "lo_expand_ml": s["controlPaddingX"] + max(1, int(reserve[3])),
+        "lo_expand_mr": s["controlGap"] + max(1, int(reserve[1])),
+        # Calc Name Box content height: sc inputwin.cxx sizes the input line beside it as text height + 7
+        # (ScTextWndGroup::GetPixelHeightForLines); minus the 2px entry border gives text + 5.
+        "lo_posbox_h": _line_height_px(tk["font"]["body"], tk["font"].get("resolvedFamily") or "monospace") + 5,
         "s_xxs": s["xxs"],
         "s_xs": s["xs"],
         "s_md": s["md"],
@@ -547,7 +568,7 @@ def generate_libreoffice_css(state: dict) -> str:
     }
     for name, suffix in _LO_TOOLBUTTON_STATES.items():
         ctx[f"tb_btn_{name}"] = ", ".join(sel + suffix for sel in _LO_TOOLBUTTONS)
-    return _render_css_file("apps/libreoffice-gtk3.css", ctx)
+    return ctx
 
 
 def generate_xdg_portal_css(state: dict) -> str:
