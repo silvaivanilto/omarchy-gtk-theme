@@ -91,6 +91,17 @@ independente e resolve os tokens por conta própria (`colors.toml`, `shell.toml`
     - Um `button` logo depois do grupo (`.linked.vertical + button`) ganha `margin-top: s_sm`: no `gtk3-widget-factory` a coluna
       recortar/copiar/colar + Excluir não tem `spacing` nem folga, e o Excluir encostava no grupo.
     - Botão ativo é só preenchimento e desativado é só contorno, também dentro do grupo (decisão do usuário).
+- Movimento, portado do `omarchy-ui`: `motion` tem `fast`/`press`/`theme`/`easeOut`/`ease` nominais, como o JSON canônico dele
+  (`reduceMotion` não zera os tokens; zera onde são usados). Mudanças de estado recolorem em `motion_fast` (120 ms, `easeOut`) só nas
+  propriedades de cor de `button`, `entry`, `spinbutton`, check/radio, `row`, abas e o knob do `scale` (em `00-base.css`); geometria (knob
+  do switch, scrollbars) mantém as transições do Adwaita. Com `reduceMotion`, `motion_fast` é 0 e `gtk-enable-animations`/GNOME
+  `enable-animations` ficam desligados. O app de demonstração (`src/theme.js`) mantém o próprio fade de troca de tema; o `gtk.css`
+  global não tem como esmaecer (o omarchy-ui reescreve o CSS a cada quadro, dentro do app).
+- `button.suggested-action` continua preenchido com o `accent` (decisão do usuário), embora o omarchy-ui use a película `selected` em
+  cor de texto. Não "corrigir" para o estilo do omarchy-ui.
+- `test_tokens_match_omarchy_ui_resolver` compara todos os tokens em comum com o CLI `omarchy-theme` do omarchy-ui (`$OMARCHY_UI_THEME_CLI`,
+  `PATH` ou `../omarchy-ui/target/release`), em todas as fixtures, raio 0/8, com e sem movimento reduzido; é pulado sem o CLI. Uma
+  diferença ali quer dizer que o upstream mudou uma regra de token: portar a regra, não ajustar o teste.
 - `switch:disabled` herda `color` de `*:disabled`: forçar `color: transparent` (senão aparece o símbolo O/I).
 - `.view`, `textview text`, `textview border`, `placessidebar.frame` precisam de regra própria (vazamento do Adwaita).
 - Gradientes/`background-image` do Adwaita-dark: `background-image: none` explícito nos estados.

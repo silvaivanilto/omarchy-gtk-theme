@@ -263,7 +263,7 @@ class ApplyTests(unittest.TestCase):
             self.assertEqual((gtk4_dir / "settings.ini").read_text().strip(), "[Settings]\ngtk-decoration-layout=:")
             # Duplicate keys in user-edited settings.ini must not crash sync_gtk_settings_ini
             (gtk4_dir / "settings.ini").write_text("[Settings]\ngtk-font-name=Old 10\ngtk-font-name=Other 11\n")
-            desktop.sync_gtk_settings_ini(gtk4_dir, {"gtk-font-name": "Test Mono 9", "gtk-icon-theme-name": "Adwaita", "gtk-application-prefer-dark-theme": "1"})
+            desktop.sync_gtk_settings_ini(gtk4_dir, {"gtk-font-name": "Test Mono 9", "gtk-icon-theme-name": "Adwaita", "gtk-application-prefer-dark-theme": "1", "gtk-enable-animations": "1"})
             self.assertIn("gtk-font-name=Test Mono 9", (gtk4_dir / "settings.ini").read_text())
             # Uninstalling when [Settings] becomes empty must keep unrelated sections intact
             (gtk4_dir / "settings.ini").write_text("[Settings]\ngtk-font-name=Test Mono 9\n\n[Custom]\nfoo=bar\n")
@@ -288,6 +288,69 @@ class ApplyTests(unittest.TestCase):
                 self.assertTrue((data_home / "icons/Yaru-blue-dark" / sub / "folder-open.svg").is_file(), sub)
             self.assertTrue(icons.sync_symbolic_folder_icons(st, data_home, uninstall=True))
             self.assertFalse((data_home / "icons/Yaru-blue-dark").exists())
+
+    def test_reduced_motion_turns_off_animations_and_transitions(self) -> None:
+        """Hyprland's animations off (`omarchy toggle animations`) reach GTK: no animations, no state transitions."""
+        nord = FIXTURES_DIR / "nord"
+        for reduce, enabled, duration in ((False, "1", "120ms"), (True, "0", "0ms")):
+            with theme_env(nord, 0, reduce_motion=reduce):
+                st = tokens.resolve_state()
+                self.assertEqual(st["tokens"]["motion"]["fast"], 120, "motion tokens stay nominal (omarchy-ui's canonical JSON)")
+                self.assertEqual(desktop.desktop_settings(st)["gtk-enable-animations"], enabled)
+                for name, text in (("gtk3", css.generate_gtk3_css(st)), ("gtk4", css.generate_gtk4_css(st))):
+                    self.assertIn(f"transition-duration: {duration}; transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);", text, name)
+        with tempfile.TemporaryDirectory() as tmp:
+            values = {"gtk-font-name": "Test Mono 9", "gtk-icon-theme-name": "Adwaita", "gtk-application-prefer-dark-theme": "1", "gtk-enable-animations": "0"}
+            desktop.sync_gtk_settings_ini(Path(tmp), values)
+            self.assertIn("gtk-enable-animations=0", (Path(tmp) / "settings.ini").read_text())
+            desktop.sync_gtk_settings_ini(Path(tmp), None)
+            self.assertFalse((Path(tmp) / "settings.ini").exists(), "uninstall removes the synced key too")
+
+    def test_tokens_match_omarchy_ui_resolver(self) -> None:
+        """Every token omarchy-ui's resolver also produces is identical, for every fixture at radius 0 and 8.
+
+        Optional: runs when omarchy-ui's `omarchy-theme` CLI is found ($OMARCHY_UI_THEME_CLI, PATH, or a sibling
+        ../omarchy-ui build), so an upstream change to the token rules shows up here. The theme never depends on it."""
+        cli_path = os.environ.get("OMARCHY_UI_THEME_CLI") or shutil.which("omarchy-theme")
+        sibling = ROOT.parent / "omarchy-ui" / "target" / "release" / "omarchy-theme"
+        if not cli_path and sibling.is_file():
+            cli_path = str(sibling)
+        if not cli_path:
+            self.skipTest("omarchy-ui's omarchy-theme CLI not found")
+
+        def flat(d: object, prefix: str = "") -> dict[str, object]:
+            if isinstance(d, dict):
+                out: dict[str, object] = {}
+                for k, v in d.items():
+                    out.update(flat(v, f"{prefix}.{k}" if prefix else k))
+                return out
+            return {prefix: d}
+
+        diffs: list[str] = []
+        for theme_dir in fixture_themes():
+            for radius in (0, 8):
+                for reduce in (False, True):
+                    env = {
+                        k: v for k, v in os.environ.items() if not k.startswith(("OMARCHY_UI_", "OMARCHY_GTK_"))
+                    } | {
+                        "OMARCHY_UI_THEME_DIR": str(theme_dir),
+                        "OMARCHY_UI_ROUNDING": str(radius),
+                        "OMARCHY_UI_REDUCE_MOTION": "1" if reduce else "0",
+                        "OMARCHY_UI_FONT_FAMILY": "monospace",
+                    }
+                    run = subprocess.run([cli_path, "--compact"], capture_output=True, text=True, env=env, timeout=30, check=True)
+                    theirs = flat(json.loads(run.stdout))
+                    with theme_env(theme_dir, radius, reduce_motion=reduce):
+                        ours = flat(tokens.resolve_state()["tokens"])
+                    for key in sorted(theirs.keys() & ours.keys()):
+                        if key == "font.resolvedFamily":  # omarchy-ui resolves an overridden family through fc-match
+                            continue
+                        a, b = theirs[key], ours[key]
+                        if isinstance(a, (int, float)) and isinstance(b, (int, float)) and math.isclose(a, b, abs_tol=1e-9):
+                            continue
+                        if a != b:
+                            diffs.append(f"{theme_dir.name} r={radius} reduce={reduce} {key}: omarchy-ui {a!r}, ours {b!r}")
+        self.assertEqual(diffs[:20], [], f"{len(diffs)} token(s) differ from omarchy-ui")
 
     def test_desktop_settings_matches_icon_theme_to_mode(self) -> None:
         if not Path("/usr/share/icons/Yaru-blue-dark/index.theme").is_file():

@@ -709,6 +709,7 @@ def resolve_state() -> dict:
                     "selectedText": rgba_hex(flat_color("menu", "selected-text", ac)),
                 },
             },
-            "motion": {"theme": 280, "ease": [0.25, 0.1, 0.25, 1.0]},
+            # Nominal durations, as omarchy-ui's canonical JSON has them; `reduceMotion` zeroes them where they are used.
+            "motion": {"fast": 120, "press": 160, "theme": 280, "easeOut": [0.23, 1.0, 0.32, 1.0], "ease": [0.25, 0.1, 0.25, 1.0]},
         },
     }

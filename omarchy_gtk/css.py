@@ -260,6 +260,9 @@ def _shared_css_ctx(
         "s_sm": s["sm"],
         "s_md": s["md"],
         "s_rowGap": s["rowGap"],
+        # State changes recolor over motion.fast on easeOut (omarchy-ui's restyle.css); none under reduced motion.
+        "motion_fast": 0 if tk.get("reduceMotion") else int(tk["motion"]["fast"]),
+        "ease_out": "cubic-bezier({})".format(", ".join(f"{v:g}" for v in tk["motion"]["easeOut"])),
         "s_rowPaddingX": s["rowPaddingX"],
         "s_controlGap": s["controlGap"],
         "s_controlPaddingX": s["controlPaddingX"],

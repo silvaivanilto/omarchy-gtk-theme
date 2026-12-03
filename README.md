@@ -10,7 +10,7 @@ https://github.com/user-attachments/assets/8e303c25-ec9b-4026-ac5c-f580e9f0c865
 
 - **Desktop theming**: `bin/omarchy-gtk-apply` generates `omarchy.css` for GTK 3 and GTK 4 and keeps it in sync with the active Omarchy theme.
 - **Showcase application**: a GJS app that demonstrates the main GTK 4 and libadwaita widgets, grouped by category (buttons, inputs, lists, containers, dialogs, miscellaneous).
-- **Full desktop sync**: the Omarchy `theme-set` and `font-set` hooks regenerate the CSS and mirror the theme's font, icon theme (`icons.theme`) and light/dark mode to GTK `settings.ini` and GNOME settings.
+- **Full desktop sync**: the Omarchy `theme-set` and `font-set` hooks regenerate the CSS and mirror the theme's font, icon theme (`icons.theme`), light/dark mode and Hyprland's animations toggle to GTK `settings.ini` and GNOME settings.
 - **Language-agnostic CSS**: `src/style.css` has no dependencies and loads from any GTK 4 binding.
 - **Built-in token resolver**: reads `colors.toml`, `shell.toml`, Hyprland options and fontconfig directly, so a single installation is enough.
 - **Hyprland corners**: follows `decoration:rounding` (default `0px`), using `min(4, radius)` on small parts.
@@ -61,13 +61,14 @@ Run `bin/omarchy-gtk-apply --help` for every option (`--watch`, `--theme-dir`, `
 
 Each run also syncs, from the active Omarchy theme:
 
-| What          | Source                                                                 | Written to                                                                                               |
-| ------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Colors, shape | `colors.toml`, `shell.toml`, Hyprland rounding                         | `~/.config/gtk-{3,4}.0/omarchy.css`                                                                      |
-| Font          | fontconfig `monospace` and the token font size                         | CSS, `gtk-font-name`, GNOME `font-name` (the monospace family becomes the interface font)                |
-| Icon theme    | `~/.config/omarchy/icons.theme` or `icons.theme` (defaults to Papirus) | `gtk-icon-theme-name`, GNOME `icon-theme`, `-gtk-icon-style: symbolic` + Papirus symbolic drives/folders |
-| Light / dark  | `mode` in `colors.toml`                                                | `gtk-application-prefer-dark-theme`, GNOME `color-scheme`                                                |
-| LibreOffice   | `background` / `foreground` in `colors.toml`                           | Start Center thumbnail colors in `~/.config/libreoffice/4/user/registrymodifications.xcu`                |
+| What          | Source                                                                 | Written to                                                                                                                 |
+| ------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Colors, shape | `colors.toml`, `shell.toml`, Hyprland rounding                         | `~/.config/gtk-{3,4}.0/omarchy.css`                                                                                        |
+| Font          | fontconfig `monospace` and the token font size                         | CSS, `gtk-font-name`, GNOME `font-name` (the monospace family becomes the interface font)                                  |
+| Icon theme    | `~/.config/omarchy/icons.theme` or `icons.theme` (defaults to Papirus) | `gtk-icon-theme-name`, GNOME `icon-theme`, `-gtk-icon-style: symbolic` + Papirus symbolic drives/folders                   |
+| Light / dark  | `mode` in `colors.toml`                                                | `gtk-application-prefer-dark-theme`, GNOME `color-scheme`                                                                  |
+| Motion        | Hyprland `animations:enabled` (`omarchy toggle animations`)            | `gtk-enable-animations`, GNOME `enable-animations`; CSS state transitions at `motion.fast` (120 ms, `easeOut`), 0 when off |
+| LibreOffice   | `background` / `foreground` in `colors.toml`                           | Start Center thumbnail colors in `~/.config/libreoffice/4/user/registrymodifications.xcu`                                  |
 
 Use `--no-settings` to skip the `settings.ini` and GNOME settings. `--uninstall` removes the keys it wrote from `settings.ini`. `OMARCHY_GTK_ICON_THEME` pins the icon theme.
 

@@ -33,3 +33,7 @@ selection, textview text selection, entry selection, label selection { backgroun
 link, *:link, *:visited, button:link, button:visited, button:link > label, button:visited > label, button:link > label:visited, button:visited > label:visited, *:link:visited, *:link:backdrop, button:link > label:backdrop, button:visited > label:backdrop { color: {{accent}}; }
 *:link:hover, *:visited:hover, button:link:hover, button:visited:hover, button:link > label:hover, button:visited > label:hover { color: {{accent_hover}}; }
 *:link:disabled, button:link > label:disabled, button:visited > label:disabled { color: {{faint}}; }
+/* State changes recolor over motion.fast (120 ms) on easeOut, as omarchy-ui's controls do, instead of Adwaita's 200-500 ms
+   (and 50 ms on press). Only colors move: geometry (the switch knob, scrollbars) keeps Adwaita's own transitions. 0 under
+   reduced motion (gtk-enable-animations is turned off too). */
+button, entry, spinbutton:not(.vertical), check, radio, row, notebook > header > tabs > tab, scale slider { transition-property: background-color, border-color, color, box-shadow, outline-color; transition-duration: {{motion_fast}}ms; transition-timing-function: {{ease_out}}; }

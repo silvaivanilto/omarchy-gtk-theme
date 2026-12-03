@@ -943,8 +943,12 @@ export function resolveFallbackState() {
                     ),
                 },
             },
+            // Nominal durations, as omarchy-ui's canonical JSON has them; reduceMotion zeroes them where used.
             motion: {
+                fast: 120,
+                press: 160,
                 theme: 280,
+                easeOut: [0.23, 1.0, 0.32, 1.0],
                 ease: [0.25, 0.1, 0.25, 1.0],
             },
         },
@@ -1270,6 +1274,9 @@ export function buildStructureCss(state) {
         s_sm: s.sm,
         s_md: s.md,
         s_rowGap: s.rowGap,
+        // State changes recolor over motion.fast on easeOut (omarchy-ui's restyle.css); none under reduced motion.
+        motion_fast: tk.reduceMotion ? 0 : Number(tk.motion.fast),
+        ease_out: `cubic-bezier(${tk.motion.easeOut.join(', ')})`,
         s_rowPaddingX: s.rowPaddingX,
         s_controlGap: s.controlGap,
         s_controlPaddingX: s.controlPaddingX,

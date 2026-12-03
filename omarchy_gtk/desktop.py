@@ -26,7 +26,7 @@ from omarchy_gtk.tokens import _round_half_up, _xdg_dir
 
 MARK_BEGIN = "/* omarchy-gtk-theme begin */"
 MARK_END = "/* omarchy-gtk-theme end */"
-SETTINGS_KEYS = ("gtk-font-name", "gtk-icon-theme-name", "gtk-application-prefer-dark-theme")
+SETTINGS_KEYS = ("gtk-font-name", "gtk-icon-theme-name", "gtk-application-prefer-dark-theme", "gtk-enable-animations")
 
 # Generated stylesheets per GTK config dir, in `@import` order.
 GTK4_OUTPUTS = {"omarchy.css": generate_gtk4_css}
@@ -93,7 +93,8 @@ def restart_portal_gtk_if_active() -> None:
 
 
 def desktop_settings(state: dict) -> dict[str, str]:
-    """GTK settings derived from the resolved Omarchy state: font, icon theme and color scheme.
+    """GTK settings derived from the resolved Omarchy state: font, icon theme, color scheme and animations
+    (off when Hyprland's animations are off, `omarchy toggle animations`, as omarchy-ui's GTK binding does).
 
     The font point size is anchored at the default 12px text size (12px body -> 9pt), like the
     terminals. `omarchy display text size` scales GTK's pt fonts through GNOME's
@@ -111,6 +112,7 @@ def desktop_settings(state: dict) -> dict[str, str]:
         "gtk-font-name": f"{family} {points}",
         "gtk-icon-theme-name": active_icon_theme(state),
         "gtk-application-prefer-dark-theme": "0" if tk["mode"] == "light" else "1",
+        "gtk-enable-animations": "0" if tk.get("reduceMotion") else "1",
     }
 
 
@@ -144,13 +146,14 @@ def sync_gtk_settings_ini(config_dir: Path, values: dict[str, str] | None) -> bo
 
 
 def sync_gsettings(values: dict[str, str]) -> None:
-    """Mirror font, icon theme and color scheme to GNOME settings (used by GTK apps and portals)."""
+    """Mirror font, icon theme, color scheme and animations to GNOME settings (used by GTK apps and portals)."""
     if not shutil.which("gsettings") or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
         return
     wanted = {
         "font-name": values["gtk-font-name"],
         "icon-theme": values["gtk-icon-theme-name"],
         "color-scheme": "prefer-dark" if values["gtk-application-prefer-dark-theme"] == "1" else "prefer-light",
+        "enable-animations": "true" if values["gtk-enable-animations"] == "1" else "false",
     }
     for key, value in wanted.items():
         try:

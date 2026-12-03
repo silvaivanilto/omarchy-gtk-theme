@@ -116,6 +116,10 @@ window.csd, window.csd:backdrop, window.csd.tiled, window.solid-csd, window.soli
 label:disabled, *:disabled > label { color: var(--om-faint); }
 selection, *:selected selection, text selection, label selection, entry selection { background-color: var(--om-selection); color: var(--om-fg); }
 link, .link { color: var(--om-accent); }
+/* State changes recolor over motion.fast (120 ms) on easeOut, as omarchy-ui's controls do, instead of Adwaita's 200-500 ms
+   (and 50 ms on press). Only colors move: geometry (the switch knob, scrollbars) keeps Adwaita's own transitions. 0 under
+   reduced motion (gtk-enable-animations is turned off too). */
+button, entry, spinbutton:not(.vertical), checkbutton > check, checkbutton > radio, row, notebook > header > tabs > tab, scale > trough > slider { transition-property: background-color, border-color, color, box-shadow, outline-color; transition-duration: 120ms; transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1); }
 
 /* Layer 1: In-window surfaces — Omarchy / Folio hairlines */
 separator { background-color: var(--om-track); min-width: 1px; min-height: 1px; }
