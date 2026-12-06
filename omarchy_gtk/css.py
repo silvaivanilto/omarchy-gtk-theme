@@ -432,9 +432,12 @@ def generate_libreoffice_css(state: dict) -> str:
         "entry_h": _line_height_px(tk["font"]["body"], tk["font"]["resolvedFamily"]) + 2 * s["inputPaddingY"],
         "s_xxs": s["xxs"],
         "s_xs": s["xs"],
+        "s_sm": s["sm"],
         "s_md": s["md"],
         "s_controlGap": s["controlGap"],
         "s_controlPaddingX": s["controlPaddingX"],
+        # Combo popup rows line up with menuitem text: margin s_sm + padding controlPaddingX, minus the cell's 2px xpad.
+        "pop_row_pad_x": max(0, s["sm"] + s["controlPaddingX"] - 2),
         "tb_btn_base": states(""),
         "tb_btn_hover": states(":hover"),
         "tb_btn_focus": states(":focus"),

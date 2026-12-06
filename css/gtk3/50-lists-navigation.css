@@ -27,6 +27,8 @@ placessidebar > viewport > list, stacksidebar > scrolledwindow > viewport > list
 list > row, treeview.view, iconview.view, flowbox > flowboxchild { min-height: {{s_popupRowHeight}}px; border-radius: {{R}}px; }
 placessidebar row, placessidebar row:backdrop, stacksidebar row { min-height: {{s_popupRowHeight}}px; border-radius: {{R}}px; margin: 1px {{s_md}}px; padding: 0 {{s_controlPaddingX}}px; color: {{fg}}; }
 placessidebar row:disabled, placessidebar row:disabled:backdrop { color: {{faint}}; }
+placessidebar row button.sidebar-button { background-image: none; background-color: transparent; border: none; border-image: none; box-shadow: none; outline: none; border-radius: {{R}}px; padding: {{s_xxs}}px; min-height: 0; min-width: 0; color: {{fg}}; }
+placessidebar row button.sidebar-button image { color: inherit; -gtk-icon-effect: none; }
 placessidebar row image.sidebar-icon, placessidebar row image { opacity: 1; color: {{fg}}; }
 placessidebar row:disabled image.sidebar-icon, placessidebar row:disabled image { color: {{faint}}; }
 placessidebar row.sidebar-new-bookmark-row, placessidebar row.sidebar-new-bookmark-row image.sidebar-icon { color: {{accent}}; }

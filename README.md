@@ -20,7 +20,7 @@ https://github.com/user-attachments/assets/8e303c25-ec9b-4026-ac5c-f580e9f0c865
 | Use            | Requirements                      |
 | -------------- | --------------------------------- |
 | Showcase       | GJS, GTK 4, libadwaita 1          |
-| Desktop CSS    | Python 3.10+                      |
+| Desktop CSS    | Python 3.10+, xapp-symbolic-icons |
 | Development    | Node.js and npm (formatting only) |
 | Standalone CSS | None                              |
 
@@ -28,7 +28,7 @@ Install the showcase dependencies:
 
 ```bash
 # Arch Linux
-sudo pacman -S gjs gtk4 libadwaita
+sudo pacman -S gjs gtk4 libadwaita xapp-symbolic-icons
 
 # Debian / Ubuntu
 sudo apt install gjs libgtk-4-dev libadwaita-1-dev
@@ -62,7 +62,7 @@ Each run also syncs, from the active Omarchy theme:
 | ------------- | ------------------------------------------------ | -------------------------------------------------------------------------- |
 | Colors, shape | `colors.toml`, `shell.toml`, Hyprland rounding   | `~/.config/gtk-{3,4}.0/omarchy.css`                                        |
 | Font          | fontconfig `monospace` and the token font size   | CSS, `gtk-font-name`, GNOME `font-name`                                    |
-| Icon theme    | `~/.config/omarchy/icons.theme` or `icons.theme` (defaults to Papirus) | `gtk-icon-theme-name`, GNOME `icon-theme`, `-gtk-icon-style: symbolic` + Papirus symbolic drives/folders |
+| Icon theme    | `~/.config/omarchy/icons.theme` or `icons.theme` (defaults to Adwaita) | `gtk-icon-theme-name`, GNOME `icon-theme`, `-gtk-icon-style: symbolic` + drive, folder, search-magnifier and eject overrides from the installed [xapp-symbolic-icons](https://github.com/xapp-project/xapp-symbolic-icons) (`-symbolic` names are symlinks; plain names are copies painted in the theme foreground) |
 | Light / dark  | `mode` in `colors.toml`                          | `gtk-application-prefer-dark-theme`, GNOME `color-scheme`                  |
 
 Use `--no-settings` to skip the `settings.ini` and GNOME settings. `--uninstall` removes the keys it wrote from `settings.ini`. `OMARCHY_GTK_ICON_THEME` pins the icon theme.

@@ -19,6 +19,12 @@ toolbar.osd, .toolbar.osd { border: none; }
 .gnome-disk-utility-grid:selected, .gnome-disk-utility-grid:selected:backdrop { background-image: none; background-color: {{accent_fill}}; }
 .location-bar, .location-bar:backdrop { background-image: none; background-color: {{chrome_bg}}; color: {{fg}}; border: none; border-bottom: 1px solid {{track}}; border-radius: 0; padding: {{s_xxs}}px {{s_sm}}px; }
 toolbar separator { background-color: {{track}}; margin: {{s_xs}}px {{s_xxs}}px; }
+/* GTK 3 draws a main window's toolbar icons at LARGE_TOOLBAR (24px) and ignores gtk-icon-sizes, with no
+   CSS icon size; scale the tool button glyph to 16px to match menus and entries. Only toolbars placed
+   straight in a window's main box (system-config-printer, ...); LibreOffice's sit in grids/dialogs. */
+window > box:not(.dialog-vbox) > toolbar toolbutton > button > box > image,
+window > box:not(.dialog-vbox) > toolbar toolbutton > togglebutton > box > image,
+window > box:not(.dialog-vbox) > toolbar toolbutton > box > button > box > image { -gtk-icon-transform: scale(0.6667); }
 actionbar > revealer > box, actionbar > revealer > box:backdrop { background-image: none; background-color: {{chrome_bg}}; background-clip: border-box; border: none; border-top: 1px solid {{track}}; padding: {{s_xxs}}px {{s_sm}}px; }
 searchbar > revealer > box, searchbar > revealer > box:backdrop { background-image: none; background-color: {{chrome_bg}}; background-clip: border-box; border: none; border-bottom: 1px solid {{track}}; padding: {{s_xxs}}px {{s_sm}}px; }
 frame > border, .frame { border: 1px solid {{track}}; border-radius: {{R}}px; }

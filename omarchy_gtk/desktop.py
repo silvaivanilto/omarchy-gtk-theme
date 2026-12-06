@@ -29,10 +29,18 @@ SETTINGS_KEYS = ("gtk-font-name", "gtk-icon-theme-name", "gtk-application-prefer
 
 
 def write_if_changed(path: Path, content: str) -> bool:
-    """Atomically write `content` to `path` only if it differs from the current file."""
+    """Atomically write `content` to `path` only if it differs from the current file.
+
+    A symlinked `path` (e.g. a gtk.css or settings.ini kept in a dotfiles repo) is written through to
+    its target, so the link survives; a link whose target directory is gone becomes a regular file.
+    """
     if path.is_symlink():
-        path.unlink()
-    elif path.is_file():
+        target = path.resolve()
+        if target.parent.is_dir() and not target.is_dir():
+            path = target
+        else:
+            path.unlink()
+    if path.is_file():
         try:
             if path.read_text(encoding="utf-8", errors="replace") == content:
                 return False
@@ -100,6 +108,25 @@ def restart_portal_gtk_if_active() -> None:
         _systemctl_user("restart", "--no-block", "xdg-desktop-portal-gtk.service", timeout=5.0)
 
 
+_ICON_VARIANT_RE = re.compile(r"-(dark|light)$", re.I)
+
+
+def icon_theme_variant(name: str, is_dark: bool) -> str:
+    """The installed dark or light variant of icon theme `name` for the color mode.
+
+    Themes spell variants differently (`Papirus-Dark`/`Papirus-Light`, `Yaru-blue-dark`); the mode
+    picks `-Dark`/`-dark`, or `-Light`/`-light` before the bare name, and keeps `name` when none exists.
+    """
+    base = _ICON_VARIANT_RE.sub("", name)
+    suffixes = ("-Dark", "-dark") if is_dark else ("-Light", "-light", "")
+    for suffix in suffixes:
+        if icon_theme_installed(base + suffix):
+            return base + suffix
+    if icon_theme_installed(base):
+        return base
+    return name
+
+
 def desktop_settings(state: dict) -> dict[str, str]:
     """GTK settings derived from the resolved Omarchy state: font, icon theme and color scheme."""
     tk = state["tokens"]
@@ -108,20 +135,9 @@ def desktop_settings(state: dict) -> dict[str, str]:
     points = max(1, _round_half_up(float(tk["font"].get("body", 12)) * 0.75))
     icons = state.get("iconTheme") or DEFAULT_ICON_THEME
     if not _env_opt("ICON_THEME"):
-        if icons in ("Papirus", "Papirus-Dark", "Papirus-Light"):
-            cand = "Papirus-Dark" if is_dark else "Papirus-Light"
-            icons = cand if icon_theme_installed(cand) else "Papirus"
-        elif is_dark and not icons.endswith("-dark") and icon_theme_installed(f"{icons}-dark"):
-            icons = f"{icons}-dark"
-        elif not is_dark and icons.endswith("-dark") and icon_theme_installed(icons[:-5]):
-            icons = icons[:-5]
+        icons = icon_theme_variant(icons, is_dark)
     if not icon_theme_installed(icons):
-        for fallback in ("Papirus-Dark" if is_dark else "Papirus-Light", "Papirus", "Adwaita"):
-            if icon_theme_installed(fallback):
-                icons = fallback
-                break
-        else:
-            icons = "Adwaita"
+        icons = "Adwaita"
     return {
         "gtk-font-name": f"{family} {points}",
         "gtk-icon-theme-name": icons,

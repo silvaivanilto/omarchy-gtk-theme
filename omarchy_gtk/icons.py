@@ -1,4 +1,4 @@
-"""Icon theme resolution and theme-colored Papirus/symbolic folder & drive syncing."""
+"""Icon theme resolution and xapp-symbolic-icons overrides for folders, drives and actions."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pathlib import Path
 
 from omarchy_gtk.tokens import _env_opt, _xdg_dir, parse_hex_rgba
 
-DEFAULT_ICON_THEME = "Papirus"
+DEFAULT_ICON_THEME = "Adwaita"
 ICON_STAMP_NAME = ".omarchy-gtk-icons.json"
 
 DRIVE_ICON_NAMES = (
@@ -74,33 +74,92 @@ ALL_DRIVE_SVGS = (
     | {f"{n}.svg" for n in DRIVE_ICON_ALIASES}
 )
 
-PAPIRUS_FOLDER_COLORS: dict[str, tuple[int, int, int]] = {
-    "adwaita": (0x3A, 0x87, 0xE5),
-    "black": (0x4F, 0x4F, 0x4F),
-    "blue": (0x52, 0x94, 0xE2),
-    "bluegrey": (0x60, 0x7D, 0x8B),
-    "breeze": (0x57, 0xB8, 0xEC),
-    "brown": (0xAE, 0x8E, 0x6C),
-    "carmine": (0xA3, 0x00, 0x02),
-    "cyan": (0x00, 0xBC, 0xD4),
-    "darkcyan": (0x45, 0xAB, 0xB7),
-    "deeporange": (0xEB, 0x66, 0x37),
-    "green": (0x87, 0xB1, 0x58),
-    "grey": (0x8E, 0x8E, 0x8E),
-    "indigo": (0x5C, 0x6B, 0xC0),
-    "magenta": (0xCA, 0x71, 0xDF),
-    "nordic": (0x81, 0xA1, 0xC1),
-    "orange": (0xEE, 0x92, 0x3A),
-    "palebrown": (0xD1, 0xBF, 0xAE),
-    "paleorange": (0xEE, 0xCA, 0x8F),
-    "pink": (0xF0, 0x62, 0x92),
-    "red": (0xE2, 0x52, 0x52),
-    "teal": (0x16, 0xA0, 0x85),
-    "violet": (0x7E, 0x57, 0xC2),
-    "white": (0xE4, 0xE4, 0xE4),
-    "yaru": (0x97, 0x35, 0x52),
-    "yellow": (0xF9, 0xBD, 0x30),
+XSI_PREFIX = "xsi-"
+
+
+def _xsi_roots() -> list[Path]:
+    data_home = _xdg_dir("XDG_DATA_HOME", ".local/share")
+    return [data_home / "icons/hicolor", Path("/usr/local/share/icons/hicolor"), Path("/usr/share/icons/hicolor")]
+
+
+def xsi_symbolic_dirs() -> list[Path]:
+    """Directories holding xapp-symbolic-icons (`xsi-*-symbolic.svg`) in hicolor, most specific first."""
+    dirs: list[Path] = []
+    for root in _xsi_roots():
+        scalable = root / "scalable"
+        if not scalable.is_dir():
+            continue
+        for sub in sorted(scalable.iterdir()):
+            if sub.is_dir() and any(sub.glob(f"{XSI_PREFIX}*-symbolic.svg")):
+                dirs.append(sub)
+    return dirs
+
+
+# Adwaita names the XSI map leaves out, but which have a fitting XSI icon.
+XSI_EXTRA_NAMES: dict[str, str] = {
+    "drive-removable-media-pendrive": "usb-stick",
+    "drive-removable-media-usb-pendrive": "usb-stick",
 }
+
+_XSI_MAP_CACHE: dict[str, str] | None = None
+
+
+def xsi_adwaita_map() -> dict[str, str]:
+    """Adwaita icon name -> XSI name, from xapp-symbolic-icons' `xsi-adwaita-symbolic.info`."""
+    global _XSI_MAP_CACHE
+    if _XSI_MAP_CACHE is not None:
+        return _XSI_MAP_CACHE
+    mapping: dict[str, str] = {}
+    data_home = _xdg_dir("XDG_DATA_HOME", ".local/share")
+    for root in (Path("/usr/share/xapp"), Path("/usr/local/share/xapp"), data_home / "xapp"):
+        try:
+            lines = (root / "xsi-adwaita-symbolic.info").read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            parts = [part.strip() for part in line.split("#")]
+            if len(parts) == 3 and parts[0] and parts[2]:
+                mapping[parts[0]] = parts[2]
+    _XSI_MAP_CACHE = mapping
+    return mapping
+
+
+def xsi_signature() -> str:
+    """Changes whenever xapp-symbolic-icons is installed, removed or updated."""
+    parts = []
+    for path in [*xsi_symbolic_dirs(), *(root / "xsi-adwaita-symbolic.info" for root in (Path("/usr/share/xapp"), Path("/usr/local/share/xapp")))]:
+        try:
+            parts.append(f"{path}:{path.stat().st_mtime_ns}")
+        except OSError:
+            pass
+    return "|".join(parts)
+
+
+def xsi_symbolic_svg(name: str, dirs: list[Path] | None = None) -> Path | None:
+    """Path of the xapp-symbolic-icons SVG standing in for the Adwaita icon `name`, if installed."""
+    mapping = xsi_adwaita_map()
+    xsi_names = list(dict.fromkeys(n for n in (mapping.get(name), XSI_EXTRA_NAMES.get(name), name) if n))
+    search = xsi_symbolic_dirs() if dirs is None else dirs
+    for xsi_name in xsi_names:
+        for d in search:
+            cand = d / f"{XSI_PREFIX}{xsi_name}-symbolic.svg"
+            if cand.is_file():
+                return cand
+    return None
+
+
+def _find_symbolic_svg(name: str, plain_dirs: list[Path], xsi_dirs: list[Path], adw_dirs: list[Path]) -> Path | None:
+    """Resolve `<name>-symbolic.svg`: theme-specific dirs, then xapp-symbolic-icons, then Adwaita."""
+    for d in plain_dirs:
+        if (d / f"{name}-symbolic.svg").is_file():
+            return d / f"{name}-symbolic.svg"
+    xsi = xsi_symbolic_svg(name, xsi_dirs)
+    if xsi is not None:
+        return xsi
+    for d in adw_dirs:
+        if (d / f"{name}-symbolic.svg").is_file():
+            return d / f"{name}-symbolic.svg"
+    return None
 
 
 def icon_theme_installed(name: str) -> bool:
@@ -171,19 +230,56 @@ def _prune_empty_dirs(start: Path, stop_at: Path) -> None:
             break
 
 
+GENERATED_MARK = "<!-- omarchy-gtk-theme -->"
+# Sources our symlinks point into; a link elsewhere (or a file without the mark) is not ours.
+_LINK_SOURCE_PREFIXES = ("/usr/share/icons/", "/usr/local/share/icons/")
+
+
+def _is_generated_icon(path: Path) -> bool:
+    """True for an override this project wrote: a link to an installed icon, or a marked recolored copy."""
+    if path.is_symlink():
+        try:
+            target = os.readlink(path)
+        except OSError:
+            return False
+        data_home = str(_xdg_dir("XDG_DATA_HOME", ".local/share") / "icons/hicolor") + "/"
+        return target.startswith((*_LINK_SOURCE_PREFIXES, data_home))
+    if path.is_file():
+        try:
+            # The mark follows the <svg> tag, which Inkscape headers can push well past the first KiB.
+            return GENERATED_MARK in path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return False
+    return False
+
+
+def _is_user_installed_theme(icons_root: Path, theme: str) -> bool:
+    """A theme whose only copy lives in the user's icon dir: writing overrides there would edit the theme itself."""
+    if not (icons_root / theme / "index.theme").is_file():
+        return False
+    return not any((root / theme / "index.theme").is_file() for root in (Path("/usr/share/icons"), Path("/usr/local/share/icons")))
+
+
+def _overlay_themes(icons_root: Path, active_theme: str) -> list[str]:
+    """Themes to write overrides into: Adwaita, plus the active theme unless it is installed only in `icons_root`."""
+    if active_theme == "Adwaita" or _is_user_installed_theme(icons_root, active_theme):
+        return ["Adwaita"]
+    return ["Adwaita", active_theme]
+
+
 def _prune_symbolic_overrides(icons_root: Path, filenames: set[str], keep: set[str] | None = None) -> bool:
-    """Remove generated symbolic SVG overrides from icon themes not in `keep`, pruning empty dirs."""
+    """Remove this project's overrides named in `filenames` from icon themes not in `keep`, pruning empty dirs."""
     if not icons_root.is_dir():
         return False
     changed = False
     for theme_dir in icons_root.iterdir():
         if not theme_dir.is_dir() or theme_dir.name == "hicolor" or (keep and theme_dir.name in keep):
             continue
-        for kind in ("places", "mimetypes", "devices", "panel"):
+        for kind in ("places", "mimetypes", "devices", "panel", "actions"):
             for sub in theme_dir.glob(f"*/{kind}"):
                 for fname in filenames:
                     dst = sub / fname
-                    if dst.is_file() or dst.is_symlink():
+                    if _is_generated_icon(dst):
                         dst.unlink()
                         changed = True
                 _prune_empty_dirs(sub, icons_root)
@@ -191,7 +287,7 @@ def _prune_symbolic_overrides(icons_root: Path, filenames: set[str], keep: set[s
 
 
 _NEUTRAL_SVG_HEX_RE = re.compile(
-    r"(?i)#(?:222222|222(?![0-9a-f])|2d3336|2e3434|2e3436|363636|444444|474747|808080|bebebe|dfdfdf)"
+    r"(?i)#(?:000000|000(?![0-9a-f])|222222|222(?![0-9a-f])|2d3336|2e3434|2e3436|33363f|363636|444444|474747|808080|bebebe|dfdfdf)"
 )
 
 
@@ -205,33 +301,75 @@ def _recolor_symbolic_svg(raw: str, hex_col: str) -> str:
     )
     if "viewBox=" not in svg and 'width="16"' in svg and 'height="16"' in svg:
         svg = svg.replace('width="16" height="16"', 'width="16" height="16" viewBox="0 0 16 16"', 1)
-    return svg
+    # Shapes with no fill of their own default to black; give the root the color so they inherit it.
+    svg = re.sub(r"<svg\b(?![^>]*\sfill=)", f'<svg fill="{hex_col}"', svg, count=1)
+    # Mark the copy as ours so cleanup never removes a file a user or icon theme put there.
+    return re.sub(r"(<svg\b[^>]*>)", rf"\1{GENERATED_MARK}", svg, count=1)
 
 
-def nearest_papirus_folder_color(accent_hex: str) -> str:
-    """Return the papirus-folders color name closest to `accent_hex` using redmean RGB distance."""
-    r, g, b, _ = parse_hex_rgba(accent_hex, (0x52, 0x94, 0xE2, 1.0))
-
-    def dist(rgb: tuple[int, int, int]) -> float:
-        rm = (r + rgb[0]) / 2.0
-        dr, dg, db = r - rgb[0], g - rgb[1], b - rgb[2]
-        return (2.0 + rm / 256.0) * dr * dr + 4.0 * dg * dg + (2.0 + (255.0 - rm) / 256.0) * db * db
-
-    return min(PAPIRUS_FOLDER_COLORS, key=lambda name: dist(PAPIRUS_FOLDER_COLORS[name]))
+def _icon_fg_hex(state: dict) -> str:
+    """Theme foreground as #rrggbb, the color non-symbolic icon copies are painted in."""
+    fg = parse_hex_rgba(state["tokens"]["palette"]["foreground"])
+    return f"#{int(fg[0]):02x}{int(fg[1]):02x}{int(fg[2]):02x}"
 
 
-def _prune_papirus_folder_overrides(icons_root: Path, keep: set[str] | None = None) -> bool:
+def _place_icon(dst: Path, src: Path, fg_hex: str) -> bool:
+    """Install the symbolic SVG `src` as `dst`.
+
+    `*-symbolic.svg` names are symlinks: GTK recolors those itself. Plain names (`folder.svg`,
+    `drive-harddisk.svg`, ...) are loaded as full-color icons — e.g. by the GTK 3 file chooser's
+    list — so they get a copy painted in the theme foreground; a link would show the SVG's dark gray.
+    """
+    if dst.name.endswith("-symbolic.svg"):
+        return _link_if_changed(dst, src)
+    try:
+        svg = _recolor_symbolic_svg(src.read_text(encoding="utf-8", errors="replace"), fg_hex)
+    except OSError:
+        return False
+    if dst.is_symlink():
+        dst.unlink()
+    elif dst.is_file():
+        try:
+            if dst.read_text(encoding="utf-8") == svg:
+                return False
+        except OSError:
+            pass
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f".{dst.name}.tmp")
+    tmp.write_text(svg, encoding="utf-8")
+    os.replace(tmp, dst)
+    return True
+
+
+def _link_if_changed(dst: Path, target: Path) -> bool:
+    """Point `dst` at the installed icon `target` (symlink), replacing a stale file or link."""
+    target_str = str(target)
+    if dst.is_symlink():
+        try:
+            if os.readlink(dst) == target_str:
+                return False
+        except OSError:
+            pass
+        dst.unlink()
+    elif dst.exists():
+        dst.unlink()
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.symlink_to(target_str)
+    return True
+
+
+def _prune_legacy_papirus_overrides(icons_root: Path) -> bool:
+    """Remove the Papirus folder-color links and 16x16 places that older releases generated."""
     if not icons_root.is_dir():
         return False
     changed = False
     for theme_dir in icons_root.iterdir():
         if not theme_dir.is_dir() or not theme_dir.name.startswith("Papirus"):
             continue
-        if keep and theme_dir.name in keep:
-            continue
         for sub in theme_dir.glob("*/places"):
             for entry in list(sub.iterdir()):
-                if entry.is_symlink() or entry.is_file():
+                # Old releases only ever made symlinks here; real files belong to a user-installed Papirus.
+                if entry.is_symlink():
                     entry.unlink()
                     changed = True
             _prune_empty_dirs(sub, icons_root)
@@ -240,58 +378,36 @@ def _prune_papirus_folder_overrides(icons_root: Path, keep: set[str] | None = No
 
 def sync_symbolic_drive_icons(state: dict, data_home: Path, uninstall: bool = False) -> bool:
     """Override colored drive/volume/media device icons with theme-colored symbolic SVGs."""
-    from omarchy_gtk.desktop import desktop_settings, write_if_changed
+    from omarchy_gtk.desktop import desktop_settings
 
     icons_root = data_home / "icons"
     if uninstall:
         return _prune_symbolic_overrides(icons_root, ALL_DRIVE_SVGS)
 
     active_theme = desktop_settings(state)["gtk-icon-theme-name"]
-    adw_dev = Path("/usr/share/icons/Adwaita/symbolic/devices")
-    adw_places = Path("/usr/share/icons/Adwaita/symbolic/places")
-    # Prefer Papirus symbolic SVGs first (matching the Omarchy default icon theme),
-    # falling back to Adwaita only for icons Papirus does not ship (e.g. media-optical-cd).
-    src_candidates: list[Path] = []
+    fg_hex = _icon_fg_hex(state)
+    # xapp-symbolic-icons (`xsi-*`) first, Adwaita symbolic only for names XSI lacks
+    # (e.g. drive-removable-media-pendrive). Yaru keeps its own devices.
+    plain_dirs: list[Path] = []
     if active_theme.startswith("Yaru"):
         yaru_dev = Path("/usr/share/icons/Yaru/scalable/devices")
         if yaru_dev.is_dir():
-            src_candidates.append(yaru_dev)
-    papirus_dirs: list[Path] = []
-    if active_theme.startswith("Papirus"):
-        papirus_dirs.extend(
-            (
-                Path(f"/usr/share/icons/{active_theme}/16x16/symbolic/devices"),
-                Path(f"/usr/share/icons/{active_theme}/16x16/symbolic/places"),
-            )
-        )
-    papirus_dirs.extend(
-        (
-            Path("/usr/share/icons/Papirus/16x16/symbolic/devices"),
-            Path("/usr/share/icons/Papirus/16x16/symbolic/places"),
-        )
-    )
-    for cand in papirus_dirs:
-        if cand.is_dir() and cand not in src_candidates:
-            src_candidates.append(cand)
-    if adw_dev.is_dir():
-        src_candidates.append(adw_dev)
-    if adw_places.is_dir():
-        src_candidates.append(adw_places)
-    if not src_candidates:
+            plain_dirs.append(yaru_dev)
+    xsi_dirs = xsi_symbolic_dirs()
+    adw_dirs = [d for d in (Path("/usr/share/icons/Adwaita/symbolic/devices"), Path("/usr/share/icons/Adwaita/symbolic/places")) if d.is_dir()]
+    if not (plain_dirs or xsi_dirs or adw_dirs):
         return False
 
-    themes = [active_theme] if active_theme.startswith("Papirus") else (["Adwaita"] if active_theme == "Adwaita" else ["Adwaita", active_theme])
+    themes = _overlay_themes(icons_root, active_theme)
     changed = _prune_symbolic_overrides(icons_root, ALL_DRIVE_SVGS, keep=set(themes))
 
-    fg_c = parse_hex_rgba(state["tokens"]["palette"]["foreground"])
-    hex_col = f"#{int(fg_c[0]):02x}{int(fg_c[1]):02x}{int(fg_c[2]):02x}"
-
-    rendered: dict[str, str] = {}
+    rendered: dict[str, Path] = {}
     for name in DRIVE_ICON_NAMES:
-        src = next((d / f"{name}-symbolic.svg" for d in src_candidates if (d / f"{name}-symbolic.svg").is_file()), None)
+        src = _find_symbolic_svg(name, plain_dirs, xsi_dirs, adw_dirs)
         if src is not None:
-            svg = _recolor_symbolic_svg(src.read_text(encoding="utf-8", errors="replace"), hex_col)
-            rendered[f"{name}.svg"] = svg
+            rendered[f"{name}.svg"] = src
+            # -gtk-icon-style: symbolic makes apps ask for the -symbolic name first.
+            rendered[f"{name}-symbolic.svg"] = src
 
     for alias, base in DRIVE_ICON_ALIASES.items():
         if f"{base}.svg" in rendered:
@@ -312,192 +428,122 @@ def sync_symbolic_drive_icons(state: dict, data_home: Path, uninstall: bool = Fa
             tdir = icons_root / theme_name / sub
             tdir.mkdir(parents=True, exist_ok=True)
             for existing in list(tdir.iterdir()):
-                if existing.name in ALL_DRIVE_SVGS and existing.name not in rendered and (existing.is_file() or existing.is_symlink()):
+                if existing.name in ALL_DRIVE_SVGS and existing.name not in rendered and _is_generated_icon(existing):
                     existing.unlink()
                     changed = True
-            for fname, svg in rendered.items():
-                if write_if_changed(tdir / fname, svg):
+            for fname, src in rendered.items():
+                if _place_icon(tdir / fname, src, fg_hex):
                     changed = True
         if "drive-harddisk.svg" in rendered:
             for sub in panel_subs:
                 if (Path("/usr/share/icons") / theme_name / sub / "drive-harddisk.svg").exists():
                     pdir = icons_root / theme_name / sub
                     pdir.mkdir(parents=True, exist_ok=True)
-                    if write_if_changed(pdir / "drive-harddisk.svg", rendered["drive-harddisk.svg"]):
+                    if _place_icon(pdir / "drive-harddisk.svg", rendered["drive-harddisk.svg"], fg_hex):
                         changed = True
     return changed
 
 
-def sync_papirus_folder_icons(state: dict, data_home: Path, uninstall: bool = False) -> bool:
-    """Sync user-level Papirus places overrides in `data_home/icons`."""
-    from omarchy_gtk.desktop import desktop_settings, write_if_changed
+# `-symbolic` action names linked to XSI: search magnifiers (GTK 4 asks for `system-search`,
+# GTK 3 entries for `edit-find`), the entry clear button and the places-sidebar eject button.
+ACTION_ICON_NAMES = ("system-search", "edit-find", "edit-clear", "media-eject")
+# Names old GTK 3 apps reach through stock items (`Gtk.STOCK_FIND`, `Gtk.STOCK_CLEAR`, e.g. in
+# system-config-printer's filter entry). Stock icons skip `-gtk-icon-style: symbolic` and would load
+# AdwaitaLegacy's full-color PNGs, so these plain names also get theme-colored copies.
+STOCK_ACTION_ICON_NAMES = (
+    "system-search", "edit-find", "edit-find-replace", "edit-clear", "edit-clear-all",
+    "edit-copy", "edit-cut", "edit-paste", "edit-delete", "edit-undo", "edit-redo", "edit-select-all",
+    "document-new", "document-open", "document-save", "document-save-as", "document-revert",
+    "document-print", "document-print-preview", "document-properties",
+    "list-add", "list-remove", "view-refresh", "view-fullscreen", "view-restore",
+    "view-sort-ascending", "view-sort-descending", "window-close", "process-stop", "application-exit",
+    "go-up", "go-down", "go-previous", "go-next", "go-first", "go-last", "go-top", "go-bottom", "go-home", "go-jump",
+    "media-playback-start", "media-playback-pause", "media-playback-stop", "media-record",
+    "media-seek-forward", "media-seek-backward", "media-skip-forward", "media-skip-backward",
+    "zoom-in", "zoom-out", "zoom-fit-best", "zoom-original", "help-about", "help-browser",
+    "format-text-bold", "format-text-italic", "format-text-underline", "format-text-strikethrough",
+    "format-justify-left", "format-justify-center", "format-justify-right", "format-justify-fill",
+    "format-indent-more", "format-indent-less", "insert-image", "mail-send", "tools-check-spelling",
+)
+# GTK ships these `gtk-*` stock icons inside libgtk (/org/gtk/libgtk/icons) in full color; a same-named
+# file in the icon theme wins over that built-in fallback.
+STOCK_ICON_ALIASES: dict[str, str] = {
+    "gtk-ok": "object-select",
+    "gtk-apply": "object-select",
+    "gtk-yes": "object-select",
+    "gtk-cancel": "process-stop",
+    "gtk-no": "process-stop",
+    "gtk-edit": "document-edit",
+    "gtk-preferences": "preferences-system",
+}
+# 16x16 for menus and entries; scalable for the 24px LARGE_TOOLBAR lookups.
+STOCK_ACTION_SUBDIRS = ("16x16/actions", "scalable/actions")
+ALL_ACTION_SVGS = (
+    {f"{n}-symbolic.svg" for n in ACTION_ICON_NAMES}
+    | {f"{n}.svg" for n in STOCK_ACTION_ICON_NAMES}
+    | {f"{n}.svg" for n in STOCK_ICON_ALIASES}
+)
+
+
+def _theme_symbolic_action_subdirs(icon_theme: str) -> list[str]:
+    """Symbolic `actions` subdirs an icon theme's `index.theme` declares."""
+    if icon_theme == "Adwaita":
+        return ["symbolic/actions"]
+    data_home = _xdg_dir("XDG_DATA_HOME", ".local/share")
+    for root in (data_home / "icons", Path.home() / ".icons", Path("/usr/share/icons"), Path("/usr/local/share/icons")):
+        idx = root / icon_theme / "index.theme"
+        if not idx.is_file():
+            continue
+        cp = configparser.RawConfigParser(strict=False)
+        cp.optionxform = str
+        try:
+            cp.read(idx, encoding="utf-8")
+        except configparser.Error:
+            return []
+        raw = cp.get("Icon Theme", "Directories", fallback="") + "," + cp.get("Icon Theme", "ScaledDirectories", fallback="")
+        dirs = [d.strip() for d in raw.split(",") if d.strip()]
+        return list(dict.fromkeys(d for d in dirs if d.endswith("/actions") and "symbolic" in d))
+    return []
+
+
+def sync_symbolic_action_icons(state: dict, data_home: Path, uninstall: bool = False) -> bool:
+    """Use xapp-symbolic-icons for search, clear and eject actions, including stock (plain-name) lookups."""
+    from omarchy_gtk.desktop import desktop_settings
 
     icons_root = data_home / "icons"
     if uninstall:
-        return _prune_papirus_folder_overrides(icons_root)
+        return _prune_symbolic_overrides(icons_root, ALL_ACTION_SVGS)
 
     active_theme = desktop_settings(state)["gtk-icon-theme-name"]
-    if not active_theme.startswith("Papirus"):
-        return _prune_papirus_folder_overrides(icons_root)
+    themes = _overlay_themes(icons_root, active_theme)
+    changed = _prune_symbolic_overrides(icons_root, ALL_ACTION_SVGS, keep=set(themes))
 
-    color = nearest_papirus_folder_color(state["tokens"]["palette"]["accent"])
-    fg_c = parse_hex_rgba(state["tokens"]["palette"]["foreground"])
-    fg_hex = f"#{int(fg_c[0]):02x}{int(fg_c[1]):02x}{int(fg_c[2]):02x}"
-    changed = _prune_papirus_folder_overrides(icons_root, keep={active_theme})
-    sys_roots = [Path("/usr/share/icons"), Path("/usr/local/share/icons")]
-    places_subs, _, _, _ = _theme_icon_subdirs(active_theme)
-    sizes = [sub.split("/", 1)[0] for sub in places_subs] or ["16x16", "22x22", "24x24", "32x32", "48x48", "64x64"]
+    xsi_dirs = xsi_symbolic_dirs()
+    rendered: dict[str, Path] = {}
+    for name in ACTION_ICON_NAMES:
+        src = xsi_symbolic_svg(name, xsi_dirs)
+        if src is not None:
+            rendered[f"{name}-symbolic.svg"] = src
+    if not rendered:
+        # Without XSI, drop earlier overrides so the icon theme's own magnifier shows.
+        return _prune_symbolic_overrides(icons_root, ALL_ACTION_SVGS) or changed
 
-    palette_variants = set(PAPIRUS_FOLDER_COLORS) | {"obsidian"}
-    sym_16_cache: tuple[dict[str, str], dict[str, str]] | None = None
-    net_wg_svg: str | None = None
-    for cand in (
-        Path(f"/usr/share/icons/{active_theme}/16x16/symbolic/places/network-workgroup-symbolic.svg"),
-        Path("/usr/share/icons/Papirus/16x16/symbolic/places/network-workgroup-symbolic.svg"),
-        Path("/usr/share/icons/Adwaita/symbolic/places/network-workgroup-symbolic.svg"),
-    ):
-        if cand.is_file():
-            net_wg_svg = _recolor_symbolic_svg(cand.read_text(encoding="utf-8", errors="replace"), fg_hex)
-            break
-
-    for size in sizes:
-        base_size = size.split("@", 1)[0]
-        src_places = None
-        for theme_cand in (active_theme, "Papirus"):
-            for size_cand in (size, base_size):
-                for root in sys_roots:
-                    cand = root / theme_cand / size_cand / "places"
-                    if cand.is_dir():
-                        src_places = cand
-                        break
-                if src_places is not None:
-                    break
-            if src_places is not None:
-                break
-        if src_places is None:
-            continue
-
-        dst_places = icons_root / active_theme / size / "places"
-        if base_size == "16x16":
-            if sym_16_cache is None:
-                files_16: dict[str, str] = {}
-                raw_links: list[tuple[str, str]] = []
-                for entry in sorted(src_places.glob("*.svg")):
-                    parts = entry.stem.split("-")
-                    if len(parts) == 2 and parts[0] == "folder" and parts[1] in palette_variants:
-                        continue
-                    if entry.is_symlink():
-                        try:
-                            target_name = Path(os.readlink(entry)).name
-                        except OSError:
-                            continue
-                        if entry.name == "folder-root.svg":
-                            raw_links.append((entry.name, "folder.svg"))
-                        else:
-                            raw_links.append((entry.name, target_name))
-                    elif entry.is_file():
-                        raw = entry.read_text(encoding="utf-8", errors="replace")
-                        if "ColorScheme-Text" in raw:
-                            files_16[entry.name] = _recolor_symbolic_svg(raw, fg_hex)
-                links_16: dict[str, str] = {}
-                known_16 = set(files_16)
-                for _ in range(3):
-                    added = False
-                    for name, target_name in raw_links:
-                        if name not in known_16 and target_name in known_16:
-                            links_16[name] = target_name
-                            known_16.add(name)
-                            added = True
-                    if not added:
-                        break
-                sym_16_cache = (files_16, links_16)
-
-            files_16, links_16 = sym_16_cache
-            if not files_16:
-                continue
-            dst_places.mkdir(parents=True, exist_ok=True)
-            keep_names = set(files_16) | set(links_16)
-            for existing in list(dst_places.iterdir()):
-                if existing.name not in keep_names and (existing.is_symlink() or existing.is_file()):
-                    existing.unlink()
+    for theme_name in themes:
+        for sub in _theme_symbolic_action_subdirs(theme_name):
+            tdir = icons_root / theme_name / sub
+            tdir.mkdir(parents=True, exist_ok=True)
+            for fname, src in rendered.items():
+                if _link_if_changed(tdir / fname, src):
                     changed = True
-            for fname, svg in files_16.items():
-                if write_if_changed(dst_places / fname, svg):
-                    changed = True
-            for link_name, target_name in links_16.items():
-                dst = dst_places / link_name
-                if dst.is_symlink():
-                    try:
-                        if os.readlink(dst) == target_name:
-                            continue
-                    except OSError:
-                        pass
-                    dst.unlink()
-                elif dst.exists():
-                    dst.unlink()
-                dst.symlink_to(target_name)
-                changed = True
+    # Plain names only in Adwaita, ahead of its AdwaitaLegacy fallback; painted copies, see `_place_icon`.
+    fg_hex = _icon_fg_hex(state)
+    stock = {**{n: n for n in STOCK_ACTION_ICON_NAMES}, **STOCK_ICON_ALIASES}
+    for name, xsi_for in stock.items():
+        src = xsi_symbolic_svg(xsi_for, xsi_dirs)
+        if src is None:
             continue
-
-        desired: dict[str, Path] = {}
-        for prefix in (f"folder-{color}", f"user-{color}"):
-            for src_file in sorted(src_places.glob(f"{prefix}*.svg")):
-                if not src_file.is_file():
-                    continue
-                if src_file.name != f"{prefix}.svg" and not src_file.name.startswith(f"{prefix}-"):
-                    continue
-                link_name = src_file.name.replace(f"-{color}", "", 1)
-                desired[link_name] = src_file.resolve()
-
-        if not desired:
-            continue
-        if "folder.svg" in desired and "folder-open.svg" not in desired:
-            desired["folder-open.svg"] = desired["folder.svg"]
-
-        aliases: list[tuple[str, str]] = []
-        for entry in sorted(src_places.iterdir()):
-            if entry.name in desired or not entry.is_symlink():
-                continue
-            try:
-                target_name = Path(os.readlink(entry)).name
-            except OSError:
-                continue
-            aliases.append((entry.name, target_name))
-        for _ in range(3):
-            added = False
-            for name, target_name in aliases:
-                if name not in desired and target_name in desired:
-                    desired[name] = desired[target_name]
-                    added = True
-            if not added:
-                break
-
-        extra_files: dict[str, str] = {}
-        if net_wg_svg is not None:
-            extra_files["network-workgroup.svg"] = net_wg_svg
-            desired.pop("network-workgroup.svg", None)
-
-        dst_places.mkdir(parents=True, exist_ok=True)
-        keep_names = set(desired) | set(extra_files)
-        for existing in list(dst_places.iterdir()):
-            if existing.name not in keep_names and (existing.is_symlink() or existing.is_file()):
-                existing.unlink()
-                changed = True
-        for link_name, target in desired.items():
-            dst = dst_places / link_name
-            if dst.is_symlink():
-                try:
-                    if os.readlink(dst) == str(target):
-                        continue
-                except OSError:
-                    pass
-                dst.unlink()
-            elif dst.exists():
-                dst.unlink()
-            dst.symlink_to(target)
-            changed = True
-        for fname, svg in extra_files.items():
-            if write_if_changed(dst_places / fname, svg):
+        for sub in STOCK_ACTION_SUBDIRS:
+            if _place_icon(icons_root / "Adwaita" / sub / f"{name}.svg", src, fg_hex):
                 changed = True
     return changed
 
@@ -506,11 +552,8 @@ def sync_symbolic_folder_icons(state: dict, data_home: Path, uninstall: bool = F
     """Override colored place/folder icons in Adwaita and the active icon theme with symbolic SVGs."""
     from omarchy_gtk.desktop import desktop_settings, write_if_changed
 
-    pap_dir = Path("/usr/share/icons/Papirus/16x16/symbolic/places")
     adw_dir = Path("/usr/share/icons/Adwaita/symbolic/places")
-    pap_mime = Path("/usr/share/icons/Papirus/16x16/symbolic/mimetypes/inode-directory-symbolic.svg")
     adw_mime = Path("/usr/share/icons/Adwaita/symbolic/mimetypes/inode-directory-symbolic.svg")
-    mime_src = pap_mime if pap_mime.is_file() else adw_mime
     names = [
         "folder",
         "folder-documents",
@@ -531,76 +574,73 @@ def sync_symbolic_folder_icons(state: dict, data_home: Path, uninstall: bool = F
         "user-home",
         "user-trash",
     ]
-    all_svgs = {f"{n}.svg" for n in names} | {f"{n}-symbolic.svg" for n in names} | {"folder-open.svg", "inode-directory.svg"}
+    all_svgs = {f"{n}.svg" for n in names} | {f"{n}-symbolic.svg" for n in names} | {"folder-open.svg", "folder-open-symbolic.svg", "inode-directory.svg", "inode-directory-symbolic.svg"}
     icons_root = data_home / "icons"
     stamp_path = icons_root / ICON_STAMP_NAME
 
     if uninstall:
         c_sym = _prune_symbolic_overrides(icons_root, all_svgs)
-        c_pap = sync_papirus_folder_icons(state, data_home, uninstall=True)
+        c_pap = _prune_legacy_papirus_overrides(icons_root)
         c_drv = sync_symbolic_drive_icons(state, data_home, uninstall=True)
+        c_act = sync_symbolic_action_icons(state, data_home, uninstall=True)
         if stamp_path.is_file() or stamp_path.is_symlink():
             stamp_path.unlink()
-        return c_sym or c_pap or c_drv
+        return c_sym or c_pap or c_drv or c_act
 
     active_theme = desktop_settings(state)["gtk-icon-theme-name"]
-    fg_c = parse_hex_rgba(state["tokens"]["palette"]["foreground"])
-    fg_hex = f"#{int(fg_c[0]):02x}{int(fg_c[1]):02x}{int(fg_c[2]):02x}"
-    ac_c = parse_hex_rgba(state["tokens"]["palette"]["accent"])
-    ac_hex = f"#{int(ac_c[0]):02x}{int(ac_c[1]):02x}{int(ac_c[2]):02x}"
+    fg_hex = _icon_fg_hex(state)
     desired_stamp = {
-        "v": 4,
+        "v": 15,
         "iconTheme": active_theme,
         "fg": fg_hex,
-        "accent": ac_hex,
-        "papirusColor": nearest_papirus_folder_color(ac_hex) if active_theme.startswith("Papirus") else "",
+        "source": "xsi",
+        "xsi": xsi_signature(),
     }
-    if stamp_path.is_file() and (icons_root / active_theme).is_dir():
+    old_stamp: dict = {}
+    if stamp_path.is_file():
         try:
-            if json.loads(stamp_path.read_text(encoding="utf-8")) == desired_stamp:
-                return False
+            old_stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
         except Exception:
-            pass
+            old_stamp = {}
+    if old_stamp == desired_stamp and (icons_root / active_theme).is_dir():
+        return False
 
-    if active_theme.startswith("Papirus"):
-        c_sym = _prune_symbolic_overrides(icons_root, all_svgs)
-        c_pap = sync_papirus_folder_icons(state, data_home, uninstall=False)
-        c_drv = sync_symbolic_drive_icons(state, data_home, uninstall=False)
-        icons_root.mkdir(parents=True, exist_ok=True)
-        write_if_changed(stamp_path, json.dumps(desired_stamp, sort_keys=True) + "\n")
-        return c_sym or c_pap or c_drv
-
-    _prune_papirus_folder_overrides(icons_root)
+    # Releases before v5 linked Papirus colored folders; clear them before writing XSI overrides.
+    legacy = old_stamp.get("v", 0) < 5 and _prune_legacy_papirus_overrides(icons_root)
     yaru_dir = Path("/usr/share/icons/Yaru/scalable/places")
     use_yaru = active_theme.startswith("Yaru") and yaru_dir.is_dir()
-    place_dirs = [d for d in (yaru_dir if use_yaru else None, pap_dir, adw_dir) if d is not None and d.is_dir()]
-    if not place_dirs:
+    plain_dirs = [yaru_dir] if use_yaru else []
+    xsi_dirs = xsi_symbolic_dirs()
+    adw_dirs = [adw_dir] if adw_dir.is_dir() else []
+    if not (plain_dirs or xsi_dirs or adw_dirs):
         res = sync_symbolic_drive_icons(state, data_home, uninstall=False)
+        res = sync_symbolic_action_icons(state, data_home, uninstall=False) or res
         icons_root.mkdir(parents=True, exist_ok=True)
         write_if_changed(stamp_path, json.dumps(desired_stamp, sort_keys=True) + "\n")
-        return res
+        return res or legacy
 
-    themes = ["Adwaita"] if active_theme == "Adwaita" else ["Adwaita", active_theme]
-    changed = _prune_symbolic_overrides(icons_root, all_svgs, keep=set(themes))
+    themes = _overlay_themes(icons_root, active_theme)
+    changed = _prune_symbolic_overrides(icons_root, all_svgs, keep=set(themes)) or legacy
 
-    rendered: dict[str, str] = {}
+    rendered: dict[str, Path] = {}
     for name in names:
-        src = next((d / f"{name}-symbolic.svg" for d in place_dirs if (d / f"{name}-symbolic.svg").is_file()), None)
+        src = _find_symbolic_svg(name, plain_dirs, xsi_dirs, adw_dirs)
         if src is not None:
-            svg = _recolor_symbolic_svg(src.read_text(encoding="utf-8", errors="replace"), fg_hex)
-            rendered[f"{name}.svg"] = svg
-            rendered[f"{name}-symbolic.svg"] = svg
-    if "folder-drag-accept.svg" in rendered and not use_yaru:
+            rendered[f"{name}.svg"] = src
+            rendered[f"{name}-symbolic.svg"] = src
+    xsi_open = None if use_yaru else xsi_symbolic_svg("folder-open", xsi_dirs)
+    if xsi_open is not None:
+        rendered["folder-open.svg"] = xsi_open
+    elif "folder-drag-accept.svg" in rendered and not use_yaru:
         rendered["folder-open.svg"] = rendered["folder-drag-accept.svg"]
     elif "folder.svg" in rendered:
         rendered["folder-open.svg"] = rendered["folder.svg"]
         if use_yaru:
             rendered["folder-drag-accept.svg"] = rendered["folder.svg"]
-    mime_svg = (
-        rendered["folder.svg"]
-        if (use_yaru and "folder.svg" in rendered)
-        else (_recolor_symbolic_svg(mime_src.read_text(encoding="utf-8", errors="replace"), fg_hex) if mime_src.is_file() else None)
-    )
+    mime_src = _find_symbolic_svg("inode-directory", [], xsi_dirs, [adw_mime.parent] if adw_mime.is_file() else [])
+    if "folder-open.svg" in rendered:
+        rendered["folder-open-symbolic.svg"] = rendered["folder-open.svg"]
+    mime_svg = rendered["folder.svg"] if (use_yaru and "folder.svg" in rendered) else mime_src
 
     for theme_name in themes:
         places_subs, mimes_subs, _, _ = (
@@ -611,19 +651,22 @@ def sync_symbolic_folder_icons(state: dict, data_home: Path, uninstall: bool = F
         for sub in places_subs:
             tdir = icons_root / theme_name / sub
             tdir.mkdir(parents=True, exist_ok=True)
-            for fname, svg in rendered.items():
-                if write_if_changed(tdir / fname, svg):
+            for fname, src in rendered.items():
+                if _place_icon(tdir / fname, src, fg_hex):
                     changed = True
-            if mime_svg is not None and write_if_changed(tdir / "inode-directory.svg", mime_svg):
-                changed = True
+            for mime_name in ("inode-directory.svg", "inode-directory-symbolic.svg"):
+                if mime_svg is not None and _place_icon(tdir / mime_name, mime_svg, fg_hex):
+                    changed = True
         for sub in mimes_subs:
             if mime_svg is None:
                 break
             mdir = icons_root / theme_name / sub
             mdir.mkdir(parents=True, exist_ok=True)
-            if write_if_changed(mdir / "inode-directory.svg", mime_svg):
-                changed = True
+            for mime_name in ("inode-directory.svg", "inode-directory-symbolic.svg"):
+                if _place_icon(mdir / mime_name, mime_svg, fg_hex):
+                    changed = True
     c_drv = sync_symbolic_drive_icons(state, data_home, uninstall=False)
+    c_act = sync_symbolic_action_icons(state, data_home, uninstall=False)
     icons_root.mkdir(parents=True, exist_ok=True)
     write_if_changed(stamp_path, json.dumps(desired_stamp, sort_keys=True) + "\n")
-    return c_drv or changed
+    return c_drv or c_act or changed

@@ -65,6 +65,7 @@ tabbar tab button.image-button:hover { background: var(--om-hover-fill); color: 
 .navigation-sidebar > row:selected image, placessidebar row:selected image.sidebar-icon, placessidebar row:selected image { opacity: 1; color: var(--om-fg); }
 placessidebar row.sidebar-new-bookmark-row, placessidebar row.sidebar-new-bookmark-row image.sidebar-icon { color: var(--om-accent); }
 placessidebar row.sidebar-placeholder-row { background-image: image(var(--om-accent)); }
+placessidebar row button.sidebar-button { background: none; border: none; box-shadow: none; outline: none; border-radius: {{R}}px; padding: {{s_xxs}}px; min-height: 0; min-width: 0; color: var(--om-fg); }
 placessidebar row:drop(active):not(:disabled) { box-shadow: 0 1px var(--om-accent) inset, 0 -1px var(--om-accent) inset; color: var(--om-accent); }
 
 calendar { color: var(--om-fg); border: 1px solid var(--om-normal-border); border-radius: {{R}}px; }

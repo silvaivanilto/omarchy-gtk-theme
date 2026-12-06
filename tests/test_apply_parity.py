@@ -299,76 +299,173 @@ class ApplyTests(unittest.TestCase):
             os.environ.pop("OMARCHY_GTK_ICON_THEME", None)
             self.assertEqual(mod.desktop_settings(dark_st)["gtk-icon-theme-name"], "Yaru-blue-dark")
             self.assertEqual(mod.desktop_settings(light_st)["gtk-icon-theme-name"], "Yaru-blue")
-            if Path("/usr/share/icons/Papirus-Dark/index.theme").is_file():
-                missing_dark = {**dark_st, "iconTheme": "NonExistent-Icon-Theme"}
-                missing_light = {**light_st, "iconTheme": "NonExistent-Icon-Theme"}
-                self.assertEqual(mod.desktop_settings(missing_dark)["gtk-icon-theme-name"], "Papirus-Dark")
-                self.assertEqual(mod.desktop_settings(missing_light)["gtk-icon-theme-name"], "Papirus-Light")
+            missing_dark = {**dark_st, "iconTheme": "NonExistent-Icon-Theme"}
+            missing_light = {**light_st, "iconTheme": "NonExistent-Icon-Theme"}
+            self.assertEqual(mod.desktop_settings(missing_dark)["gtk-icon-theme-name"], "Adwaita")
+            self.assertEqual(mod.desktop_settings(missing_light)["gtk-icon-theme-name"], "Adwaita")
 
-    def test_papirus_theme_mode_and_folder_color_sync(self) -> None:
-        if not Path("/usr/share/icons/Papirus-Dark/index.theme").is_file():
-            self.skipTest("Papirus-Dark not installed")
+    def test_xsi_symbolic_folder_and_drive_sync(self) -> None:
+        if mod.xsi_symbolic_svg("folder") is None:
+            self.skipTest("xapp-symbolic-icons not installed")
         nord = FIXTURES_DIR / "nord"
         with tempfile.TemporaryDirectory() as tmp, theme_env(nord, 0), mock.patch.dict(
-            os.environ, {"OMARCHY_GTK_ICON_THEME": "Papirus-Dark"}
+            os.environ, {"OMARCHY_GTK_ICON_THEME": "Adwaita"}
         ):
             data_home = Path(tmp)
             st = mod.resolve_state()
-            self.assertEqual(mod.nearest_papirus_folder_color(st["tokens"]["palette"]["accent"]), "nordic")
+            # A Papirus folder-color link left by a pre-v5 release must be cleared.
+            legacy = data_home / "icons/Papirus-Dark/48x48/places/folder.svg"
+            legacy.parent.mkdir(parents=True)
+            legacy.symlink_to("/usr/share/icons/Papirus/48x48/places/folder-nordic.svg")
             self.assertTrue(mod.sync_symbolic_folder_icons(st, data_home, uninstall=False))
-            fg_hex = st["tokens"]["palette"]["foreground"][:7]
-            folder_16 = data_home / "icons/Papirus-Dark/16x16/places/folder.svg"
-            folder_16_2x = data_home / "icons/Papirus-Dark/16x16@2x/places/folder.svg"
-            inode_16 = data_home / "icons/Papirus-Dark/16x16/places/inode-directory.svg"
-            docs_16 = data_home / "icons/Papirus-Dark/16x16/places/folder-documents.svg"
-            folder_svg = data_home / "icons/Papirus-Dark/48x48/places/folder.svg"
-            inode_svg = data_home / "icons/Papirus-Dark/48x48/places/inode-directory.svg"
-            downloads_svg = data_home / "icons/Papirus-Dark/48x48/places/folder-downloads.svg"
-            desktop_svg = data_home / "icons/Papirus-Dark/48x48/places/folder-desktop.svg"
-            drive_svg = data_home / "icons/Papirus-Dark/48x48/devices/drive-harddisk.svg"
-            drive_2x_svg = data_home / "icons/Papirus-Dark/32x32@2x/devices/drive-harddisk.svg"
-            drive_sym_shadow = data_home / "icons/Papirus-Dark/16x16/devices/drive-harddisk-symbolic.svg"
-            net_srv_svg = data_home / "icons/Papirus-Dark/32x32@2x/devices/network-server.svg"
-            net_wg_svg = data_home / "icons/Papirus-Dark/32x32@2x/places/network-workgroup.svg"
-            folder_2x_svg = data_home / "icons/Papirus-Dark/48x48@2x/places/folder.svg"
-            usb_svg = data_home / "icons/Papirus-Dark/48x48/devices/drive-removable-media-usb.svg"
-            panel_drive_svg = data_home / "icons/Papirus-Dark/16x16/panel/drive-harddisk.svg"
-            panel_drive_2x_svg = data_home / "icons/Papirus-Dark/16x16@2x/panel/drive-harddisk.svg"
-            self.assertTrue(folder_16.is_file() and not folder_16.is_symlink())
-            self.assertTrue(folder_16_2x.is_file() and not folder_16_2x.is_symlink())
-            self.assertIn(fg_hex, folder_16.read_text())
-            self.assertIn(fg_hex, docs_16.read_text())
-            self.assertTrue(inode_16.is_symlink() and os.readlink(inode_16) == "folder.svg")
-            self.assertTrue(folder_svg.is_symlink())
-            self.assertTrue(os.readlink(folder_svg).endswith("folder-nordic.svg"))
-            self.assertTrue(folder_2x_svg.is_symlink())
-            self.assertTrue(os.readlink(folder_2x_svg).endswith("folder-nordic.svg"))
-            self.assertTrue(inode_svg.is_symlink())
-            self.assertTrue(os.readlink(inode_svg).endswith("folder-nordic.svg"))
-            self.assertTrue(downloads_svg.is_symlink())
-            self.assertTrue(os.readlink(downloads_svg).endswith("folder-nordic-download.svg"))
-            self.assertTrue(desktop_svg.is_symlink())
-            self.assertTrue(os.readlink(desktop_svg).endswith("user-nordic-desktop.svg"))
-            self.assertTrue(drive_svg.is_file())
-            self.assertTrue(drive_2x_svg.is_file())
-            self.assertFalse(drive_sym_shadow.exists())
-            self.assertTrue(net_srv_svg.is_file() and fg_hex in net_srv_svg.read_text())
-            self.assertTrue(net_wg_svg.is_file() and fg_hex in net_wg_svg.read_text())
-            self.assertTrue(usb_svg.is_file())
-            self.assertTrue(panel_drive_svg.is_file())
-            self.assertTrue(panel_drive_2x_svg.is_file())
-            drive_txt = drive_svg.read_text()
-            self.assertIn('viewBox="0 0 16 16"', drive_txt)
-            self.assertIn("ColorScheme-Text", drive_txt)
-            self.assertIn(fg_hex, drive_txt)
-            # Every generated symbolic drive icon (including USB/optical using #2e3434 in Adwaita) must be recolored
-            for svg_path in sorted((data_home / "icons/Papirus-Dark/48x48/devices").glob("*.svg")):
-                raw = svg_path.read_text()
-                self.assertIn(fg_hex, raw, f"{svg_path.name} missing fg_hex")
-                for dark_leak in ("#2e3434", "#2e3436", "#444444", "#2d3336", "#474747"):
-                    self.assertNotIn(dark_leak, raw.lower(), f"{svg_path.name} leaked {dark_leak}")
-            self.assertTrue(mod.sync_symbolic_folder_icons(st, data_home, uninstall=True))
+            self.assertFalse(legacy.is_symlink() or legacy.exists())
             self.assertFalse((data_home / "icons/Papirus-Dark").exists())
+
+            def link_of(rel: str) -> str:
+                path = data_home / "icons/Adwaita" / rel
+                self.assertTrue(path.is_symlink(), f"{rel} is not a symlink")
+                return os.readlink(path)
+
+            fg_hex = mod._icon_fg_hex(st)
+
+            def painted(rel: str, xsi_name: str) -> None:
+                # Plain names are loaded as full-color icons (GTK 3 file chooser list), so they are
+                # copies of the XSI SVG painted in the theme foreground, never its dark gray.
+                path = data_home / "icons/Adwaita" / rel
+                self.assertFalse(path.is_symlink(), f"{rel} should be a recolored copy")
+                svg = path.read_text(encoding="utf-8")
+                self.assertIn(fg_hex, svg, rel)
+                self.assertNotIn("#2e3436", svg.lower(), rel)
+                self.assertEqual(svg, mod._recolor_symbolic_svg(mod.xsi_symbolic_svg(xsi_name).read_text(encoding="utf-8"), fg_hex))
+
+            # `-symbolic` overrides are symlinks straight into the installed xapp-symbolic-icons package.
+            painted("16x16/places/folder.svg", "folder")
+            self.assertEqual(link_of("16x16/places/folder-symbolic.svg"), str(mod.xsi_symbolic_svg("folder")))
+            if mod.xsi_symbolic_svg("folder-open") is not None:
+                painted("scalable/places/folder-open.svg", "folder-open")
+            painted("16x16/mimetypes/inode-directory.svg", "inode-directory")
+            self.assertEqual(link_of("16x16/mimetypes/inode-directory-symbolic.svg"), str(mod.xsi_symbolic_svg("inode-directory")))
+            if mod.xsi_symbolic_svg("folder-open") is not None:
+                self.assertEqual(link_of("16x16/places/folder-open-symbolic.svg"), str(mod.xsi_symbolic_svg("folder-open")))
+            painted("16x16/devices/drive-harddisk.svg", "drive-harddisk")
+            self.assertEqual(link_of("16x16/devices/drive-harddisk-symbolic.svg"), str(mod.xsi_symbolic_svg("drive-harddisk")))
+            # Names follow xapp's xsi-adwaita-symbolic.info map, not a literal xsi-<name>.
+            if mod.xsi_adwaita_map().get("drive-removable-media-usb") == "usb-stick":
+                self.assertEqual(mod.xsi_symbolic_svg("drive-removable-media-usb").name, "xsi-usb-stick-symbolic.svg")
+            # Search entries, search buttons and the sidebar eject button use XSI icons.
+            for name, xsi_name in (("system-search", "search"), ("edit-find", "edit-find"), ("edit-clear", "edit-clear"), ("media-eject", "media-eject")):
+                self.assertEqual(mod.xsi_symbolic_svg(name).name, f"xsi-{xsi_name}-symbolic.svg")
+                self.assertEqual(link_of(f"symbolic/actions/{name}-symbolic.svg"), str(mod.xsi_symbolic_svg(name)))
+            # Stock items (Gtk.STOCK_FIND/CLEAR) load plain names, which must beat AdwaitaLegacy's color PNGs.
+            for name in mod.STOCK_ACTION_ICON_NAMES:
+                if mod.xsi_symbolic_svg(name) is not None:
+                    painted(f"16x16/actions/{name}.svg", name)
+                    painted(f"scalable/actions/{name}.svg", name)
+            # GTK's built-in full-color gtk-* stock icons are shadowed by XSI stand-ins.
+            for alias, xsi_for in mod.STOCK_ICON_ALIASES.items():
+                if mod.xsi_symbolic_svg(xsi_for) is not None:
+                    painted(f"scalable/actions/{alias}.svg", xsi_for)
+            # Every `-symbolic` override links to an installed file; every plain name is a real file.
+            for path in (data_home / "icons/Adwaita").rglob("*.svg"):
+                if path.name.endswith("-symbolic.svg"):
+                    self.assertTrue(path.is_symlink(), path)
+                    self.assertTrue(Path(os.readlink(path)).is_absolute() and path.resolve().is_file(), path)
+                else:
+                    self.assertFalse(path.is_symlink(), path)
+            # A re-run with nothing changed touches nothing; stale files and old links are rewritten.
+            (data_home / "icons" / mod.ICON_STAMP_NAME).unlink()
+            self.assertFalse(mod.sync_symbolic_folder_icons(st, data_home, uninstall=False))
+            stale = data_home / "icons/Adwaita/16x16/places/folder.svg"
+            stale.unlink()
+            stale.symlink_to(mod.xsi_symbolic_svg("folder"))
+            (data_home / "icons" / mod.ICON_STAMP_NAME).unlink()
+            self.assertTrue(mod.sync_symbolic_folder_icons(st, data_home, uninstall=False))
+            painted("16x16/places/folder.svg", "folder")
+            self.assertTrue(mod.sync_symbolic_folder_icons(st, data_home, uninstall=True))
+            self.assertFalse((data_home / "icons/Adwaita").exists())
+
+    def test_icon_theme_variant_follows_mode_across_spellings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"XDG_DATA_HOME": tmp}):
+            for name in ("Papirus", "Papirus-Dark", "Papirus-Light", "Yaru-blue", "Yaru-blue-dark", "Solo"):
+                (Path(tmp) / "icons" / name).mkdir(parents=True)
+                (Path(tmp) / "icons" / name / "index.theme").write_text("[Icon Theme]\n")
+            for name, dark, light in (
+                ("Papirus", "Papirus-Dark", "Papirus-Light"),
+                ("Papirus-Dark", "Papirus-Dark", "Papirus-Light"),
+                ("Papirus-Light", "Papirus-Dark", "Papirus-Light"),
+                ("Yaru-blue", "Yaru-blue-dark", "Yaru-blue"),
+                ("Yaru-blue-dark", "Yaru-blue-dark", "Yaru-blue"),
+                ("Solo", "Solo", "Solo"),
+                ("Missing", "Missing", "Missing"),
+            ):
+                self.assertEqual(mod.icon_theme_variant(name, True), dark, name)
+                self.assertEqual(mod.icon_theme_variant(name, False), light, name)
+
+    def test_write_if_changed_keeps_symlinked_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            dotfiles = Path(tmp) / "dotfiles/gtk.css"
+            dotfiles.parent.mkdir()
+            dotfiles.write_text("old\n")
+            link = Path(tmp) / "config/gtk.css"
+            link.parent.mkdir()
+            link.symlink_to(dotfiles)
+            self.assertTrue(mod.write_if_changed(link, "new\n"))
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(dotfiles.read_text(), "new\n")
+            self.assertFalse(mod.write_if_changed(link, "new\n"))
+            # A link into a directory that no longer exists is replaced by a regular file.
+            gone = Path(tmp) / "config/settings.ini"
+            gone.symlink_to(Path(tmp) / "removed/settings.ini")
+            self.assertTrue(mod.write_if_changed(gone, "x\n"))
+            self.assertFalse(gone.is_symlink())
+            self.assertEqual(gone.read_text(), "x\n")
+
+    def test_icon_cleanup_only_touches_generated_files(self) -> None:
+        if mod.xsi_symbolic_svg("folder") is None:
+            self.skipTest("xapp-symbolic-icons not installed")
+        nord = FIXTURES_DIR / "nord"
+        with tempfile.TemporaryDirectory() as tmp, theme_env(nord, 0), mock.patch.dict(
+            os.environ, {"OMARCHY_GTK_ICON_THEME": "Adwaita"}
+        ):
+            data_home = Path(tmp)
+            st = mod.resolve_state()
+            icons = data_home / "icons"
+            # A theme the user installed in ~/.local/share/icons, with real files under our names.
+            own = icons / "MyIcons"
+            (own / "16x16/actions").mkdir(parents=True)
+            (own / "index.theme").write_text("[Icon Theme]\nName=MyIcons\nDirectories=16x16/actions,16x16/places\n")
+            (own / "16x16/actions/edit-copy.svg").write_text("<svg/>")
+            (own / "16x16/places").mkdir()
+            (own / "16x16/places/folder.svg").write_text("<svg/>")
+            # A user-installed Papirus: its real places icons are not legacy links.
+            pap = icons / "Papirus-Dark/48x48/places"
+            pap.mkdir(parents=True)
+            (pap / "folder-blue.svg").write_text("<svg/>")
+            self.assertTrue(mod.sync_symbolic_folder_icons(st, data_home, uninstall=False))
+            self.assertTrue(mod.sync_symbolic_folder_icons(st, data_home, uninstall=True))
+            self.assertTrue((own / "16x16/actions/edit-copy.svg").is_file())
+            self.assertTrue((own / "16x16/places/folder.svg").is_file())
+            self.assertTrue((pap / "folder-blue.svg").is_file())
+            self.assertFalse((icons / "Adwaita").exists())
+            # The active theme is never written into when it exists only in the user's icon dir.
+            self.assertEqual(mod._overlay_themes(icons, "MyIcons"), ["Adwaita"])
+            self.assertEqual(mod._overlay_themes(icons, "Adwaita"), ["Adwaita"])
+
+    def test_hook_resolves_apply_through_symlink(self) -> None:
+        # Omarchy runs `bash ~/.config/omarchy/hooks/theme-set.d/omarchy-gtk-hook` (a symlink).
+        with tempfile.TemporaryDirectory() as tmp:
+            hook_text = (ROOT / "bin/omarchy-gtk-hook").read_text()
+            probe = Path(tmp) / "bin"
+            probe.mkdir()
+            (probe / "omarchy-gtk-hook").write_text(hook_text)
+            (probe / "omarchy-gtk-apply").write_text("#!/bin/bash\necho applied\n")
+            (probe / "omarchy-gtk-apply").chmod(0o755)
+            link_dir = Path(tmp) / "hooks/theme-set.d"
+            link_dir.mkdir(parents=True)
+            (link_dir / "omarchy-gtk-hook").symlink_to(probe / "omarchy-gtk-hook")
+            res = subprocess.run(["bash", str(link_dir / "omarchy-gtk-hook")], capture_output=True, text=True, check=False)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(res.stdout.strip(), "applied")
 
     def test_gtk3_css_parses_and_covers_controls(self) -> None:
         themes = fixture_themes()
@@ -848,11 +945,11 @@ class ApplyTests(unittest.TestCase):
         self.assertTrue(mod._event_relevant("current", "theme"))
         self.assertFalse(mod._event_relevant("current", "wallpaper.jpg"))
 
-        if not Path("/usr/share/icons/Papirus-Dark/index.theme").is_file():
-            self.skipTest("Papirus-Dark not installed")
+        if mod.xsi_symbolic_svg("folder") is None:
+            self.skipTest("xapp-symbolic-icons not installed")
         nord = FIXTURES_DIR / "nord"
         with tempfile.TemporaryDirectory() as tmp, theme_env(nord, 0), mock.patch.dict(
-            os.environ, {"OMARCHY_GTK_ICON_THEME": "Papirus-Dark"}
+            os.environ, {"OMARCHY_GTK_ICON_THEME": "Adwaita"}
         ):
             data_home = Path(tmp)
             st = mod.resolve_state()

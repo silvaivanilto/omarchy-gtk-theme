@@ -1,5 +1,6 @@
 #!/bin/bash
 # Omarchy theme-set / font-set hook: keep ~/.config/gtk-{3,4}.0/omarchy.css in sync.
 set -u
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# Omarchy runs the symlink in hooks/<name>.d/; resolve it to find bin/omarchy-gtk-apply.
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 exec "$SCRIPT_DIR/omarchy-gtk-apply" --quiet
