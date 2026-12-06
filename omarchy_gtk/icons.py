@@ -231,19 +231,17 @@ def _prune_empty_dirs(start: Path, stop_at: Path) -> None:
 
 
 GENERATED_MARK = "<!-- omarchy-gtk-theme -->"
-# Sources our symlinks point into; a link elsewhere (or a file without the mark) is not ours.
-_LINK_SOURCE_PREFIXES = ("/usr/share/icons/", "/usr/local/share/icons/")
 
 
 def _is_generated_icon(path: Path) -> bool:
-    """True for an override this project wrote: a link to an installed icon, or a marked recolored copy."""
+    """True for an override this project wrote: a link to one of its icon sources, or a marked copy."""
     if path.is_symlink():
         try:
             target = os.readlink(path)
         except OSError:
             return False
-        data_home = str(_xdg_dir("XDG_DATA_HOME", ".local/share") / "icons/hicolor") + "/"
-        return target.startswith((*_LINK_SOURCE_PREFIXES, data_home))
+        # Sources: XSI (`xsi-*-symbolic.svg`), Adwaita's and Yaru's own symbolic icons.
+        return Path(target).name.startswith(XSI_PREFIX) or "/icons/Adwaita/symbolic/" in target or "/icons/Yaru/" in target
     if path.is_file():
         try:
             # The mark follows the <svg> tag, which Inkscape headers can push well past the first KiB.
@@ -275,11 +273,15 @@ def _prune_symbolic_overrides(icons_root: Path, filenames: set[str], keep: set[s
     for theme_dir in icons_root.iterdir():
         if not theme_dir.is_dir() or theme_dir.name == "hicolor" or (keep and theme_dir.name in keep):
             continue
+        # A dir without its own index.theme only overlays a system theme, so files under our names
+        # are ours (including unmarked copies from older releases). In a theme the user installed
+        # here, only what we provably wrote goes.
+        overlay = not (theme_dir / "index.theme").is_file()
         for kind in ("places", "mimetypes", "devices", "panel", "actions"):
             for sub in theme_dir.glob(f"*/{kind}"):
                 for fname in filenames:
                     dst = sub / fname
-                    if _is_generated_icon(dst):
+                    if _is_generated_icon(dst) or (overlay and (dst.is_file() or dst.is_symlink())):
                         dst.unlink()
                         changed = True
                 _prune_empty_dirs(sub, icons_root)
@@ -590,7 +592,7 @@ def sync_symbolic_folder_icons(state: dict, data_home: Path, uninstall: bool = F
     active_theme = desktop_settings(state)["gtk-icon-theme-name"]
     fg_hex = _icon_fg_hex(state)
     desired_stamp = {
-        "v": 15,
+        "v": 16,
         "iconTheme": active_theme,
         "fg": fg_hex,
         "source": "xsi",

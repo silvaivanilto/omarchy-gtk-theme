@@ -27,6 +27,8 @@ independente e resolve os tokens por conta própria (`colors.toml`, `shell.toml`
 - Ícones de estoque (`Gtk.STOCK_*`, `gtk-*` embutidos no libgtk) ignoram `-gtk-icon-style: symbolic`: `STOCK_ACTION_ICON_NAMES` e `STOCK_ICON_ALIASES` em `omarchy_gtk/icons.py` ganham cópias XSI pintadas em `Adwaita/{16x16,scalable}/actions`, à frente do `AdwaitaLegacy`. Ícone colorido novo num app antigo → acrescentar o nome ali.
 - Limpeza de ícones só remove o que o projeto criou (`_is_generated_icon`: links para `/usr/share/icons` ou cópias com `<!-- omarchy-gtk-theme -->`) e nunca escreve num tema instalado só em `~/.local/share/icons` (`_overlay_themes`). Não voltar a apagar por nome.
 - `bin/omarchy-gtk-hook` roda via symlink em `~/.config/omarchy/hooks/*.d/`: resolver `$0` com `readlink -f`. `write_if_changed` escreve através de symlinks (dotfiles). Variante de ícones por modo em `icon_theme_variant` (`-Dark`/`-dark`, `-Light`/`-light`).
+- Barras de ferramentas GTK 3: o GTK desenha ícones da barra principal em 24px (`LARGE_TOOLBAR`) e ignora `gtk-icon-sizes`; `css/gtk3/10-surfaces.css` reduz o glifo com `-gtk-icon-transform: scale(0.6667)` só em `window > box:not(.dialog-vbox) > toolbar`. Limitação conhecida: o CSS não enxerga `GtkToolbar:icon-size`, então uma barra que o app põe em `SMALL_TOOLBAR` fica com ~11px.
+- Popup de combo do LibreOffice (`window#gtk-combobox-popup-window`): respiro vertical `s_sm`, texto em `pop_row_pad_x` (`sm + controlPaddingX - 2`) e realce recuado `s_sm` via `box-shadow` inset, espelhando `menu`/`menuitem`; sem `:focus` (tingia a lista inteira).
 
 ## 3. Filosofia visual (ordem em que agentes mais erram)
 

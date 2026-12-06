@@ -437,6 +437,12 @@ class ApplyTests(unittest.TestCase):
             (own / "16x16/actions/edit-copy.svg").write_text("<svg/>")
             (own / "16x16/places").mkdir()
             (own / "16x16/places/folder.svg").write_text("<svg/>")
+            # An unmarked copy left by an older release in a system theme's overlay dir is cleaned up.
+            stale = icons / "Papirus-Dark/16x16/places/folder-music.svg"
+            stale.parent.mkdir(parents=True)
+            stale.write_text("<svg/>")
+            # A user-installed theme's own link into Adwaita is not ours.
+            (own / "16x16/places/user-home.svg").symlink_to("/usr/share/icons/Adwaita/scalable/places/user-home.svg")
             # A user-installed Papirus: its real places icons are not legacy links.
             pap = icons / "Papirus-Dark/48x48/places"
             pap.mkdir(parents=True)
@@ -446,6 +452,8 @@ class ApplyTests(unittest.TestCase):
             self.assertTrue((own / "16x16/actions/edit-copy.svg").is_file())
             self.assertTrue((own / "16x16/places/folder.svg").is_file())
             self.assertTrue((pap / "folder-blue.svg").is_file())
+            self.assertTrue((own / "16x16/places/user-home.svg").is_symlink())
+            self.assertFalse(stale.exists())
             self.assertFalse((icons / "Adwaita").exists())
             # The active theme is never written into when it exists only in the user's icon dir.
             self.assertEqual(mod._overlay_themes(icons, "MyIcons"), ["Adwaita"])

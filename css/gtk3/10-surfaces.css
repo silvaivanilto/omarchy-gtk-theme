@@ -21,7 +21,8 @@ toolbar.osd, .toolbar.osd { border: none; }
 toolbar separator { background-color: {{track}}; margin: {{s_xs}}px {{s_xxs}}px; }
 /* GTK 3 draws a main window's toolbar icons at LARGE_TOOLBAR (24px) and ignores gtk-icon-sizes, with no
    CSS icon size; scale the tool button glyph to 16px to match menus and entries. Only toolbars placed
-   straight in a window's main box (system-config-printer, ...); LibreOffice's sit in grids/dialogs. */
+   straight in a window's main box (system-config-printer, ...); LibreOffice's sit in grids/dialogs.
+   CSS cannot see GtkToolbar:icon-size, so a toolbar an app sets to SMALL_TOOLBAR (16px) would shrink to ~11px. */
 window > box:not(.dialog-vbox) > toolbar toolbutton > button > box > image,
 window > box:not(.dialog-vbox) > toolbar toolbutton > togglebutton > box > image,
 window > box:not(.dialog-vbox) > toolbar toolbutton > box > button > box > image { -gtk-icon-transform: scale(0.6667); }
