@@ -220,6 +220,7 @@ def _shared_css_ctx(
         "space_24": m["space_24"],
         "sb_thin": max(2, s["scrollbarThickness"] // 2),
         "tab_close_size": m["tab_close_size"],
+        "paned_wide": m["paned_wide"],
         **borders,
     }
 

@@ -29,3 +29,6 @@ splitbutton > menubutton > button { border-top-left-radius: 0; border-bottom-lef
 splitbutton > separator { min-width: 0; background: transparent; }
 colorswatch, colorswatch > overlay, colorswatch.top, colorswatch.top > overlay, colorswatch.bottom, colorswatch.bottom > overlay, colorswatch.left, colorswatch.right, colorswatch#add-color-button > overlay, button.color > colorswatch:only-child, button.color > colorswatch:only-child > overlay { border-radius: {{r}}px; }
 menubutton > button > box > arrow, dropdown arrow, combobox arrow, expander-widget > title > expander { color: var(--om-chevron); }
+/* GtkLockButton: flat, no fill in any state, as in GTK 3. */
+button.lock, button.lock:hover, button.lock:focus-visible, button.lock:active, button.lock:checked { background: transparent; border-color: transparent; box-shadow: none; }
+button.lock:focus-visible { outline: 1px solid var(--om-hover-border); outline-offset: -1px; }

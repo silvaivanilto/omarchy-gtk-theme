@@ -384,6 +384,29 @@ class ApplyTests(unittest.TestCase):
             self.assertTrue(mod.sync_symbolic_folder_icons(st, data_home, uninstall=True))
             self.assertFalse((data_home / "icons/Adwaita").exists())
 
+    def test_non_finite_numbers_fall_back_instead_of_crashing(self) -> None:
+        nord = FIXTURES_DIR / "nord"
+        with tempfile.TemporaryDirectory() as tmp:
+            theme = Path(tmp) / "bad"
+            theme.mkdir()
+            shutil.copy(nord / "colors.toml", theme / "colors.toml")
+            (theme / "shell.toml").write_text(
+                '[font]\nbase-size = "inf"\n[spacing]\nscale = "1e400"\nsm = "nan"\n'
+                '[controls]\nnormal-border-width = "inf"\nnormal-fill-alpha = "nan"\n'
+            )
+            with mock.patch.dict(os.environ, {"OMARCHY_GTK_THEME_DIR": str(theme), "OMARCHY_GTK_ROUNDING": "abc"}):
+                st = mod.resolve_state()
+                tk = st["tokens"]
+                self.assertEqual(tk["radius"], 0)
+                self.assertEqual(tk["font"]["baseSize"], 12)
+                self.assertEqual(tk["spacing"]["scale"], 1.0)
+                self.assertEqual(tk["spacing"]["sm"], 4)
+                self.assertEqual(tk["controls"]["normal"]["border"]["widths"], [1, 1, 1, 1])
+                mod.generate_gtk3_css(st)
+                mod.generate_gtk4_css(st)
+            with mock.patch.dict(os.environ, {"OMARCHY_GTK_THEME_DIR": str(theme), "OMARCHY_GTK_ROUNDING": "6"}):
+                self.assertEqual(mod.resolve_state()["tokens"]["radius"], 6)
+
     def test_icon_theme_variant_follows_mode_across_spellings(self) -> None:
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"XDG_DATA_HOME": tmp}):
             for name in ("Papirus", "Papirus-Dark", "Papirus-Light", "Yaru-blue", "Yaru-blue-dark", "Solo"):
@@ -458,6 +481,111 @@ class ApplyTests(unittest.TestCase):
             # The active theme is never written into when it exists only in the user's icon dir.
             self.assertEqual(mod._overlay_themes(icons, "MyIcons"), ["Adwaita"])
             self.assertEqual(mod._overlay_themes(icons, "Adwaita"), ["Adwaita"])
+
+    def test_unparseable_settings_ini_is_left_untouched(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp)
+            original = "gtk-cursor-theme-name=Bibata\n[Settings]\ngtk-sound-theme-name=freedesktop\n"
+            (cfg / "settings.ini").write_text(original)
+            values = {"gtk-font-name": "Test Mono 9", "gtk-icon-theme-name": "Adwaita", "gtk-application-prefer-dark-theme": "1"}
+            with mock.patch("sys.stderr"):
+                self.assertFalse(mod.sync_gtk_settings_ini(cfg, values))
+                self.assertFalse(mod.sync_gtk_settings_ini(cfg, None))
+            self.assertEqual((cfg / "settings.ini").read_text(), original)
+
+    def test_installed_hook_is_a_script_that_survives_a_moved_checkout(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config_home = Path(tmp) / "config"
+            hook = config_home / "omarchy/hooks/theme-set.d/omarchy-gtk-hook"
+            # An older release's symlink into the checkout must be replaced, never written through.
+            hook.parent.mkdir(parents=True)
+            hook.symlink_to(ROOT / "bin/omarchy-gtk-hook")
+            before = (ROOT / "bin/omarchy-gtk-hook").read_text()
+            changed = mod.sync_omarchy_hooks(config_home, uninstall=False)
+            self.assertIn(hook, changed)
+            self.assertEqual((ROOT / "bin/omarchy-gtk-hook").read_text(), before)
+            self.assertFalse(hook.is_symlink())
+            self.assertTrue(os.access(hook, os.X_OK))
+            self.assertEqual(mod.sync_omarchy_hooks(config_home, uninstall=False), [])
+            # A hook whose checkout is gone says so and does not fail the Omarchy theme switch.
+            gone = Path(tmp) / "moved away/bin/omarchy-gtk-apply"
+            hook.write_text(mod.hook_script(gone))
+            # An empty PATH keeps notify-send from popping a real notification during the test.
+            bash = shutil.which("bash") or "/bin/bash"
+            res = subprocess.run([bash, str(hook)], capture_output=True, text=True, check=False, env={"PATH": tmp, "HOME": tmp})
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn(str(gone), res.stderr)
+            # A present checkout is exec'd, even from a path with spaces.
+            probe = Path(tmp) / "with space/bin/omarchy-gtk-apply"
+            probe.parent.mkdir(parents=True)
+            probe.write_text("#!/bin/bash\necho \"applied $*\"\n")
+            probe.chmod(0o755)
+            hook.write_text(mod.hook_script(probe))
+            res = subprocess.run(["bash", str(hook)], capture_output=True, text=True, check=False)
+            self.assertEqual(res.stdout.strip(), "applied --quiet", res.stderr)
+            # theme-set and font-set hooks both go.
+            self.assertEqual(len(mod.sync_omarchy_hooks(config_home, uninstall=True)), 2)
+            self.assertFalse(hook.exists())
+
+    def test_systemd_exec_start_quoting(self) -> None:
+        self.assertEqual(mod._systemd_quote("/home/a b/x"), '"/home/a b/x"')
+        self.assertEqual(mod._systemd_quote('/p/100%/$HOME/"q"\\'), '"/p/100%%/$$HOME/\\"q\\"\\\\"')
+
+    def test_restore_gsettings_resets_font_and_defers_to_omarchy(self) -> None:
+        calls: list[list[str]] = []
+        fake = lambda argv, **_kw: calls.append(argv) or subprocess.CompletedProcess(argv, 0)
+        with mock.patch.dict(os.environ, {"DBUS_SESSION_BUS_ADDRESS": "unix:path=/dev/null"}), mock.patch(
+            "omarchy_gtk.desktop.shutil.which", lambda name: f"/usr/bin/{name}"
+        ), mock.patch("omarchy_gtk.desktop.subprocess.run", fake):
+            mod.restore_gsettings()
+        self.assertEqual(calls, [["gsettings", "reset", "org.gnome.desktop.interface", "font-name"], ["omarchy-theme-set-gnome"]])
+
+    def test_icon_install_respects_user_files_and_drops_stale_links(self) -> None:
+        if mod.xsi_symbolic_svg("folder") is None:
+            self.skipTest("xapp-symbolic-icons not installed")
+        src = mod.xsi_symbolic_svg("folder")
+        with tempfile.TemporaryDirectory() as tmp:
+            icons = Path(tmp) / "icons"
+            # A full theme copied into the user's icon dir (it has an index.theme): its files are kept.
+            full = icons / "Papirus/16x16/places"
+            full.mkdir(parents=True)
+            (icons / "Papirus/index.theme").write_text("[Icon Theme]\nName=Papirus\n")
+            (full / "folder.svg").write_text("<svg>mine</svg>")
+            (full / "folder-symbolic.svg").write_text("<svg>mine too</svg>")
+            self.assertFalse(mod._place_icon(full / "folder.svg", src, "#ffffff"))
+            self.assertFalse(mod._place_icon(full / "folder-symbolic.svg", src, "#ffffff"))
+            self.assertEqual((full / "folder.svg").read_text(), "<svg>mine</svg>")
+            self.assertEqual((full / "folder-symbolic.svg").read_text(), "<svg>mine too</svg>")
+            # Our own earlier copy there is still refreshed.
+            (full / "user-home.svg").write_text(mod._recolor_symbolic_svg("<svg/>", "#000000"))
+            self.assertTrue(mod._place_icon(full / "user-home.svg", src, "#ffffff"))
+            # In an overlay dir (no index.theme) names we write are ours.
+            overlay = icons / "Adwaita/16x16/places"
+            overlay.mkdir(parents=True)
+            (overlay / "folder.svg").write_text("<svg/>")
+            self.assertTrue(mod._place_icon(overlay / "folder.svg", src, "#ffffff"))
+            # A link of ours whose XSI icon went away is dropped; unowned names and user files stay.
+            (overlay / "folder-music-symbolic.svg").symlink_to("/usr/share/icons/hicolor/scalable/places/xsi-gone-symbolic.svg")
+            (overlay / "notes.svg").write_text("<svg/>")
+            self.assertTrue(mod._drop_stale_overrides(overlay, {"folder-music-symbolic.svg", "folder.svg", "notes.svg"}, {"folder.svg"}))
+            self.assertFalse((overlay / "folder-music-symbolic.svg").is_symlink())
+            self.assertTrue((overlay / "folder.svg").is_file())
+            self.assertTrue((overlay / "notes.svg").is_file())
+
+    def test_icon_fast_path_restores_deleted_overrides(self) -> None:
+        if mod.xsi_symbolic_svg("folder") is None:
+            self.skipTest("xapp-symbolic-icons not installed")
+        with tempfile.TemporaryDirectory() as tmp, theme_env(FIXTURES_DIR / "nord", 0), mock.patch.dict(
+            os.environ, {"OMARCHY_GTK_ICON_THEME": "Adwaita"}
+        ):
+            data_home = Path(tmp)
+            st = mod.resolve_state()
+            self.assertTrue(mod.sync_symbolic_folder_icons(st, data_home, uninstall=False))
+            folder = data_home / "icons/Adwaita/16x16/places/folder.svg"
+            folder.unlink()
+            self.assertTrue(mod.sync_symbolic_folder_icons(st, data_home, uninstall=False))
+            self.assertTrue(folder.is_file())
+            self.assertFalse(mod.sync_symbolic_folder_icons(st, data_home, uninstall=False))
 
     def test_hook_resolves_apply_through_symlink(self) -> None:
         # Omarchy runs `bash ~/.config/omarchy/hooks/theme-set.d/omarchy-gtk-hook` (a symlink).

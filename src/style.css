@@ -113,11 +113,19 @@ window.csd, window.csd:backdrop, window.csd.tiled, window.solid-csd, window.soli
 .dim-label, .subtitle, label.dim-label, row .subtitle, .dimmed { color: var(--om-dim); opacity: 1; }
 label:disabled, *:disabled > label { color: var(--om-faint); }
 selection, *:selected selection, text selection, label selection, entry selection { background-color: var(--om-selection); color: var(--om-fg); }
-link, .link { color: var(--om-accent); }
+link, .link:not(label) { color: var(--om-accent); }
+/* Plain GTK 4 apps use GTK's built-in Default theme, which paints views a fixed #2d2d2d instead of
+   reading --view-bg-color; give them the same view surface as GTK 3. */
+.view, iconview { background-color: var(--om-bg); color: var(--om-fg); }
+.view:disabled, iconview:disabled { background-color: var(--om-bg); color: var(--om-faint); }
+iconview:selected, iconview:selected:focus { background-color: var(--om-accent-fill); color: var(--om-accent); }
 
 /* Layer 1: In-window surfaces — Omarchy / Folio hairlines */
 separator { background-color: var(--om-track); min-width: 1px; min-height: 1px; }
-paned > separator { background: var(--om-track); min-width: 1px; min-height: 1px; }
+paned.horizontal > separator, paned.horizontal > separator.wide { background-color: transparent; background-image: linear-gradient(to bottom, var(--om-track), var(--om-track)); background-size: 1px 100%; background-position: center; background-repeat: no-repeat; min-width: 1px; min-height: 1px; }
+paned.horizontal > separator.wide { min-width: 5px; }
+paned.vertical > separator, paned.vertical > separator.wide { background-color: transparent; background-image: linear-gradient(to right, var(--om-track), var(--om-track)); background-size: 100% 1px; background-position: center; background-repeat: no-repeat; min-width: 1px; min-height: 1px; }
+paned.vertical > separator.wide { min-height: 5px; }
 .sidebar-pane:dir(ltr), .sidebar-pane.end:dir(rtl) { border-right: 1px solid var(--om-track); }
 .sidebar-pane:dir(rtl), .sidebar-pane.end:dir(ltr) { border-left: 1px solid var(--om-track); }
 headerbar { background: var(--om-bg); background-clip: border-box; color: var(--om-fg); border-bottom: 1px solid var(--om-track); min-height: 48px; padding: 2px 4px; border-radius: 0px 0px 0 0; }
@@ -131,7 +139,10 @@ searchbar > revealer > box { background: var(--om-bg); background-clip: border-b
 .inline-toolbar, .inline-toolbar:backdrop { background: var(--om-bg); color: var(--om-fg); border: 1px solid var(--om-track); border-radius: 0 0 0px 0px; padding: 2px; }
 .inline-toolbar separator, .inline-toolbar > separator { background-color: transparent; border: none; }
 frame, frame > border, .frame { border: 1px solid var(--om-track); border-radius: 0px; }
-scrolledwindow, viewport, scrolledwindow.frame, list.boxed-list frame, list.boxed-list .frame, frame > border.flat, frame.flat, .frame.flat { border: none; border-radius: 0px; }
+scrolledwindow, viewport, frame scrolledwindow.frame, .card scrolledwindow.frame, list.boxed-list frame, list.boxed-list .frame, frame > border.flat, frame.flat, .frame.flat { border: none; border-radius: 0px; }
+/* A framed scrolled window already draws the border; the text view inside must not add a second. */
+scrolledwindow.frame > textview.view, scrolledwindow.frame > textview.view:hover, scrolledwindow.frame > textview.view:focus-within, scrolledwindow.frame > textview.view:disabled { border: none; border-image: none; border-radius: 0; }
+statusbar { background: var(--om-bg); color: var(--om-dim); font-size: 11px; padding: 2px 4px; }
 undershoot.top, undershoot.bottom, undershoot.left, undershoot.right { background: none; }
 .card { background: var(--om-normal-fill); color: var(--om-fg); border-radius: 0px; border: 1px solid var(--om-track); }
 .card:hover.activatable { background: var(--om-hover-fill); }
@@ -197,6 +208,9 @@ splitbutton > menubutton > button { border-top-left-radius: 0; border-bottom-lef
 splitbutton > separator { min-width: 0; background: transparent; }
 colorswatch, colorswatch > overlay, colorswatch.top, colorswatch.top > overlay, colorswatch.bottom, colorswatch.bottom > overlay, colorswatch.left, colorswatch.right, colorswatch#add-color-button > overlay, button.color > colorswatch:only-child, button.color > colorswatch:only-child > overlay { border-radius: 0px; }
 menubutton > button > box > arrow, dropdown arrow, combobox arrow, expander-widget > title > expander { color: var(--om-chevron); }
+/* GtkLockButton: flat, no fill in any state, as in GTK 3. */
+button.lock, button.lock:hover, button.lock:focus-visible, button.lock:active, button.lock:checked { background: transparent; border-color: transparent; box-shadow: none; }
+button.lock:focus-visible { outline: 1px solid var(--om-hover-border); outline-offset: -1px; }
 
 /* Inputs: bordered at rest */
 entry, spinbutton, passwordentry, searchentry, .entry:not(row) { min-height: 30px; padding: 0 10px; border-radius: 0px; background: var(--om-normal-fill); color: var(--om-fg); caret-color: var(--om-fg); border-style: solid; border-width: 1px 1px 1px 1px; border-color: var(--om-normal-border); border-image: none; }
@@ -364,7 +378,10 @@ placessidebar row.sidebar-placeholder-row { background-image: image(var(--om-acc
 placessidebar row button.sidebar-button { background: none; border: none; box-shadow: none; outline: none; border-radius: 0px; padding: 2px; min-height: 0; min-width: 0; color: var(--om-fg); }
 placessidebar row:drop(active):not(:disabled) { box-shadow: 0 1px var(--om-accent) inset, 0 -1px var(--om-accent) inset; color: var(--om-accent); }
 
-calendar { color: var(--om-fg); border: 1px solid var(--om-normal-border); border-radius: 0px; }
+stacksidebar, stacksidebar list { background: transparent; }
+stacksidebar:dir(ltr) { border-right: 1px solid var(--om-track); }
+stacksidebar:dir(rtl) { border-left: 1px solid var(--om-track); }
+calendar { color: var(--om-fg); border: none; border-radius: 0px; font-size: 11px; }
 calendar > header { border: none; }
 calendar > grid > label { border-radius: 0px; }
 calendar > grid > label.today { color: var(--om-accent); font-weight: bold; box-shadow: none; }

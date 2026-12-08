@@ -13,7 +13,7 @@ _ROOT = str(Path(__file__).resolve().parent.parent)
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from omarchy_gtk.cli import main, sync_baseline_style_css, sync_omarchy_hooks, sync_watch_service  # noqa: E402, F401
+from omarchy_gtk.cli import _systemd_quote, hook_script, main, sync_baseline_style_css, sync_omarchy_hooks, sync_watch_service  # noqa: E402, F401
 from omarchy_gtk.css import (  # noqa: E402, F401
     CSS_DIR,
     _border_decl,
@@ -43,6 +43,7 @@ from omarchy_gtk.desktop import (  # noqa: E402, F401
     apply_state,
     desktop_settings,
     restart_portal_gtk_if_active,
+    restore_gsettings,
     sync_gsettings,
     sync_gtk_settings_ini,
     update_import_block,
@@ -61,6 +62,9 @@ from omarchy_gtk.icons import (  # noqa: E402, F401
     ICON_STAMP_NAME,
     XSI_EXTRA_NAMES,
     XSI_PREFIX,
+    _drop_stale_overrides,
+    _may_replace,
+    _overrides_intact,
     _prune_empty_dirs,
     GENERATED_MARK,
     _find_symbolic_svg,

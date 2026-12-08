@@ -37,7 +37,7 @@ THEME_DIR="${3:-}"
 [[ $OUT_PNG != /* ]] && OUT_PNG="$PWD/$OUT_PNG"
 [[ -n $THEME_DIR && $THEME_DIR != /* ]] && THEME_DIR="$PWD/$THEME_DIR"
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 BROADWAY_BIN="$(command -v gtk4-broadwayd || command -v broadwayd || true)"

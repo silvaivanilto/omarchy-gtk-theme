@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -153,9 +154,10 @@ def sync_gtk_settings_ini(config_dir: Path, values: dict[str, str] | None) -> bo
     if path.is_file():
         try:
             parser.read(path, encoding="utf-8")
-        except configparser.Error:
-            parser = configparser.RawConfigParser(strict=False)
-            parser.optionxform = str
+        except (configparser.Error, UnicodeDecodeError):
+            # Rewriting a file we cannot parse would drop every setting the user keeps in it.
+            print(f"omarchy-gtk-apply: leaving {path} untouched: it could not be parsed", file=sys.stderr)
+            return False
     if not parser.has_section("Settings"):
         if values is None:
             return False
@@ -184,11 +186,30 @@ def sync_gsettings(values: dict[str, str]) -> None:
         "icon-theme": values["gtk-icon-theme-name"],
         "color-scheme": "prefer-dark" if values["gtk-application-prefer-dark-theme"] == "1" else "prefer-light",
     }
-    for key, value in wanted.items():
-        cur = subprocess.run(["gsettings", "get", "org.gnome.desktop.interface", key], capture_output=True, text=True, check=False)
-        if cur.returncode == 0 and cur.stdout.strip().strip("'") == value:
-            continue
-        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", key, value], capture_output=True, check=False)
+    try:
+        for key, value in wanted.items():
+            cur = subprocess.run(["gsettings", "get", "org.gnome.desktop.interface", key], capture_output=True, text=True, check=False, timeout=5)
+            if cur.returncode == 0 and cur.stdout.strip().strip("'") == value:
+                continue
+            subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", key, value], capture_output=True, check=False, timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def restore_gsettings() -> None:
+    """Undo `sync_gsettings` on uninstall.
+
+    Omarchy never sets `font-name`, so it goes back to its default. Omarchy does own `color-scheme` and
+    `icon-theme` (omarchy-theme-set-gnome), so it re-applies those itself instead of a blind reset.
+    """
+    if not shutil.which("gsettings") or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        return
+    try:
+        subprocess.run(["gsettings", "reset", "org.gnome.desktop.interface", "font-name"], capture_output=True, check=False, timeout=5)
+        if shutil.which("omarchy-theme-set-gnome"):
+            subprocess.run(["omarchy-theme-set-gnome"], capture_output=True, check=False, timeout=15)
+    except subprocess.TimeoutExpired:
+        pass
 
 
 @contextlib.contextmanager

@@ -35,6 +35,15 @@ def _env_opt(suffix: str) -> str | None:
     return None
 
 
+def _finite_float(raw: object) -> float | None:
+    """`raw` as a finite float, or None for empty, malformed, NaN or infinite values (e.g. "inf" in shell.toml)."""
+    try:
+        val = float(str(raw).strip())
+    except (TypeError, ValueError):
+        return None
+    return val if math.isfinite(val) else None
+
+
 def _round_half_up(x: float) -> int:
     return int(math.floor(x + 0.5)) if x >= 0 else -int(math.floor(-x + 0.5))
 
@@ -412,10 +421,10 @@ def _parse_width_list(raw: str | None, fb: list[int]) -> list[int]:
     parts = raw.replace(",", " ").split()
     nums: list[int] = []
     for p in parts:
-        try:
-            nums.append(max(0, _round_half_up(float(p))))
-        except ValueError:
+        val = _finite_float(p)
+        if val is None:
             return list(fb)
+        nums.append(max(0, _round_half_up(val)))
     if len(nums) == 1:
         return [nums[0]] * 4
     if len(nums) == 2:
@@ -460,46 +469,33 @@ def resolve_state() -> dict:
     hex_rgba = lambda c: f"#{int(c[0]):02x}{int(c[1]):02x}{int(c[2]):02x}{_round_half_up(clamp(c[3], 0.0, 1.0) * 255):02x}"
     times_alpha = lambda c, a: (c[0], c[1], c[2], clamp(c[3] * clamp(a, 0.0, 1.0), 0.0, 1.0))
 
-    r_env = _env_opt("ROUNDING")
-    radius = (
-        max(0, _round_half_up(float(r_env)))
-        if r_env is not None
-        else (0 if pinned else max(0, _round_half_up(float(read_hypr_option("decoration:rounding", 0)))))
-    )
+    r_env = _finite_float(_env_opt("ROUNDING"))
+    hypr_rounding = None if (r_env is not None or pinned) else _finite_float(read_hypr_option("decoration:rounding", 0))
+    radius = max(0, _round_half_up(r_env if r_env is not None else (hypr_rounding or 0)))
     rm_env = _env_opt("REDUCE_MOTION")
     reduce_motion = (
         (rm_env == "1")
         if rm_env is not None
         else (False if pinned else (read_hypr_option("animations:enabled", 1) == 0))
     )
-    try:
-        base_size = max(1, _round_half_up(float(shell.get("font.base-size", "12"))))
-    except ValueError:
-        base_size = 12
-    try:
-        sc = max(0.0, float(shell.get("spacing.scale", "1")))
-    except ValueError:
-        sc = 1.0
+    base_raw = _finite_float(shell.get("font.base-size", "12"))
+    base_size = max(1, _round_half_up(base_raw)) if base_raw is not None else 12
+    sc_raw = _finite_float(shell.get("spacing.scale", "1"))
+    sc = max(0.0, sc_raw) if sc_raw is not None else 1.0
     scale_with_font = shell.get("spacing.scale-with-font", "true").lower() not in ("false", "0", "no", "off")
     eff_scale = sc * (base_size / 12.0 if scale_with_font else 1.0)
     sp_scaled = lambda px: 0 if px <= 0 else max(1, _round_half_up(px * eff_scale))
 
     def sp_tok(key: str, base_px: int) -> int:
-        raw = shell.get(f"spacing.{key}")
-        if raw is not None:
-            try:
-                return max(0, _round_half_up(float(raw)))
-            except ValueError:
-                pass
+        val = _finite_float(shell.get(f"spacing.{key}"))
+        if val is not None:
+            return max(0, _round_half_up(val))
         return sp_scaled(base_px)
 
     def fp_tok(key: str, mult: float) -> int:
-        raw = shell.get(f"font.{key}")
-        if raw is not None:
-            try:
-                return max(1, _round_half_up(float(raw)))
-            except ValueError:
-                pass
+        val = _finite_float(shell.get(f"font.{key}"))
+        if val is not None:
+            return max(1, _round_half_up(val))
         return max(1, _round_half_up(base_size * mult))
 
     roles_map = {
@@ -530,13 +526,8 @@ def resolve_state() -> dict:
         return (val or "").strip()
 
     def alpha_of(section: str, key: str, fb: float) -> float:
-        raw = shell_get(section, key)
-        if not raw:
-            return fb
-        try:
-            return clamp(float(raw), 0.0, 1.0)
-        except ValueError:
-            return fb
+        val = _finite_float(shell_get(section, key))
+        return clamp(val, 0.0, 1.0) if val is not None else fb
 
     def _first_color_token(raw: str) -> str:
         s = raw.strip()
@@ -615,12 +606,9 @@ def resolve_state() -> dict:
     def widths_for(section: str, prefix: str, fb_widths: list[int]) -> list[int]:
         w = _parse_width_list(shell_get(section, prefix), fb_widths)
         for idx, side in enumerate(("top", "right", "bottom", "left")):
-            sval = shell_get(section, f"{prefix}-{side}")
-            if sval:
-                try:
-                    w[idx] = max(0, _round_half_up(float(sval)))
-                except ValueError:
-                    pass
+            sval = _finite_float(shell_get(section, f"{prefix}-{side}"))
+            if sval is not None:
+                w[idx] = max(0, _round_half_up(sval))
         return w
 
     def state_color(key: str, fb: RGBA) -> RGBA:

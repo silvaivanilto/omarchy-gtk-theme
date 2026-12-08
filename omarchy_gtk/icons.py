@@ -251,6 +251,24 @@ def _is_generated_icon(path: Path) -> bool:
     return False
 
 
+def _may_replace(dst: Path) -> bool:
+    """Whether installing an override may replace what is at `dst` (the same rule cleanup follows).
+
+    Our own links and marked copies always go. Under a theme dir without its own index.theme (an
+    overlay of a system theme), files under our names are ours too, including unmarked copies from
+    older releases. In a theme dir with an index.theme (e.g. a full Papirus copied into
+    ~/.local/share/icons), anything else is the user's and is left alone.
+    """
+    if not (dst.exists() or dst.is_symlink()) or _is_generated_icon(dst):
+        return True
+    for parent in dst.parents:
+        if (parent / "index.theme").is_file():
+            return False
+        if parent.parent.name == "icons":
+            break
+    return True
+
+
 def _is_user_installed_theme(icons_root: Path, theme: str) -> bool:
     """A theme whose only copy lives in the user's icon dir: writing overrides there would edit the theme itself."""
     if not (icons_root / theme / "index.theme").is_file():
@@ -324,6 +342,8 @@ def _place_icon(dst: Path, src: Path, fg_hex: str) -> bool:
     """
     if dst.name.endswith("-symbolic.svg"):
         return _link_if_changed(dst, src)
+    if not _may_replace(dst):
+        return False
     try:
         svg = _recolor_symbolic_svg(src.read_text(encoding="utf-8", errors="replace"), fg_hex)
     except OSError:
@@ -346,6 +366,8 @@ def _place_icon(dst: Path, src: Path, fg_hex: str) -> bool:
 def _link_if_changed(dst: Path, target: Path) -> bool:
     """Point `dst` at the installed icon `target` (symlink), replacing a stale file or link."""
     target_str = str(target)
+    if not _may_replace(dst):
+        return False
     if dst.is_symlink():
         try:
             if os.readlink(dst) == target_str:
@@ -358,6 +380,28 @@ def _link_if_changed(dst: Path, target: Path) -> bool:
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.symlink_to(target_str)
     return True
+
+
+def _drop_stale_overrides(tdir: Path, owned: set[str], wanted: set[str]) -> bool:
+    """Remove our overrides in `tdir` named in `owned` that this run no longer writes.
+
+    E.g. an xapp-symbolic-icons update drops an icon: its old link would dangle, and GTK loads a
+    dangling name as a broken image instead of falling back to the icon theme's own icon.
+    """
+    if not tdir.is_dir():
+        return False
+    changed = False
+    for existing in list(tdir.iterdir()):
+        if existing.name in owned and existing.name not in wanted and _is_generated_icon(existing):
+            existing.unlink()
+            changed = True
+    return changed
+
+
+def _overrides_intact(icons_root: Path) -> bool:
+    """Spot-check that the Adwaita overrides from the last run are still on disk and not dangling."""
+    adw = icons_root / "Adwaita/16x16/places"
+    return (adw / "folder.svg").is_file() and (adw / "folder-symbolic.svg").is_file()
 
 
 def _prune_legacy_papirus_overrides(icons_root: Path) -> bool:
@@ -530,22 +574,25 @@ def sync_symbolic_action_icons(state: dict, data_home: Path, uninstall: bool = F
         # Without XSI, drop earlier overrides so the icon theme's own magnifier shows.
         return _prune_symbolic_overrides(icons_root, ALL_ACTION_SVGS) or changed
 
+    symbolic_owned = {f"{n}-symbolic.svg" for n in ACTION_ICON_NAMES}
     for theme_name in themes:
         for sub in _theme_symbolic_action_subdirs(theme_name):
             tdir = icons_root / theme_name / sub
             tdir.mkdir(parents=True, exist_ok=True)
+            changed = _drop_stale_overrides(tdir, symbolic_owned, set(rendered)) or changed
             for fname, src in rendered.items():
                 if _link_if_changed(tdir / fname, src):
                     changed = True
     # Plain names only in Adwaita, ahead of its AdwaitaLegacy fallback; painted copies, see `_place_icon`.
     fg_hex = _icon_fg_hex(state)
     stock = {**{n: n for n in STOCK_ACTION_ICON_NAMES}, **STOCK_ICON_ALIASES}
-    for name, xsi_for in stock.items():
-        src = xsi_symbolic_svg(xsi_for, xsi_dirs)
-        if src is None:
-            continue
-        for sub in STOCK_ACTION_SUBDIRS:
-            if _place_icon(icons_root / "Adwaita" / sub / f"{name}.svg", src, fg_hex):
+    stock_src = {f"{name}.svg": xsi_symbolic_svg(xsi_for, xsi_dirs) for name, xsi_for in stock.items()}
+    stock_src = {fname: src for fname, src in stock_src.items() if src is not None}
+    for sub in STOCK_ACTION_SUBDIRS:
+        tdir = icons_root / "Adwaita" / sub
+        changed = _drop_stale_overrides(tdir, {f"{n}.svg" for n in stock}, set(stock_src)) or changed
+        for fname, src in stock_src.items():
+            if _place_icon(tdir / fname, src, fg_hex):
                 changed = True
     return changed
 
@@ -604,7 +651,8 @@ def sync_symbolic_folder_icons(state: dict, data_home: Path, uninstall: bool = F
             old_stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
         except Exception:
             old_stamp = {}
-    if old_stamp == desired_stamp and (icons_root / active_theme).is_dir():
+    # The fast path also checks the files themselves, so overrides deleted by hand come back.
+    if old_stamp == desired_stamp and (icons_root / active_theme).is_dir() and _overrides_intact(icons_root):
         return False
 
     # Releases before v5 linked Papirus colored folders; clear them before writing XSI overrides.
@@ -650,9 +698,12 @@ def sync_symbolic_folder_icons(state: dict, data_home: Path, uninstall: bool = F
             if theme_name == "Adwaita"
             else _theme_icon_subdirs(theme_name)
         )
+        mime_names = {"inode-directory.svg", "inode-directory-symbolic.svg"}
+        mime_wanted = mime_names if mime_svg is not None else set()
         for sub in places_subs:
             tdir = icons_root / theme_name / sub
             tdir.mkdir(parents=True, exist_ok=True)
+            changed = _drop_stale_overrides(tdir, all_svgs, set(rendered) | mime_wanted) or changed
             for fname, src in rendered.items():
                 if _place_icon(tdir / fname, src, fg_hex):
                     changed = True
@@ -660,8 +711,9 @@ def sync_symbolic_folder_icons(state: dict, data_home: Path, uninstall: bool = F
                 if mime_svg is not None and _place_icon(tdir / mime_name, mime_svg, fg_hex):
                     changed = True
         for sub in mimes_subs:
+            changed = _drop_stale_overrides(icons_root / theme_name / sub, mime_names, mime_wanted) or changed
             if mime_svg is None:
-                break
+                continue
             mdir = icons_root / theme_name / sub
             mdir.mkdir(parents=True, exist_ok=True)
             for mime_name in ("inode-directory.svg", "inode-directory-symbolic.svg"):

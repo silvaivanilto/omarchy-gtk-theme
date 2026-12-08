@@ -68,7 +68,10 @@ placessidebar row.sidebar-placeholder-row { background-image: image(var(--om-acc
 placessidebar row button.sidebar-button { background: none; border: none; box-shadow: none; outline: none; border-radius: {{R}}px; padding: {{s_xxs}}px; min-height: 0; min-width: 0; color: var(--om-fg); }
 placessidebar row:drop(active):not(:disabled) { box-shadow: 0 1px var(--om-accent) inset, 0 -1px var(--om-accent) inset; color: var(--om-accent); }
 
-calendar { color: var(--om-fg); border: 1px solid var(--om-normal-border); border-radius: {{R}}px; }
+stacksidebar, stacksidebar list { background: transparent; }
+stacksidebar:dir(ltr) { border-right: 1px solid var(--om-track); }
+stacksidebar:dir(rtl) { border-left: 1px solid var(--om-track); }
+calendar { color: var(--om-fg); border: none; border-radius: {{R}}px; font-size: {{f_bodySmall}}px; }
 calendar > header { border: none; }
 calendar > grid > label { border-radius: {{r}}px; }
 calendar > grid > label.today { color: var(--om-accent); font-weight: bold; box-shadow: none; }

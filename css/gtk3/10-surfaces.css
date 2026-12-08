@@ -29,7 +29,12 @@ window > box:not(.dialog-vbox) > toolbar toolbutton > box > button > box > image
 actionbar > revealer > box, actionbar > revealer > box:backdrop { background-image: none; background-color: {{chrome_bg}}; background-clip: border-box; border: none; border-top: 1px solid {{track}}; padding: {{s_xxs}}px {{s_sm}}px; }
 searchbar > revealer > box, searchbar > revealer > box:backdrop { background-image: none; background-color: {{chrome_bg}}; background-clip: border-box; border: none; border-bottom: 1px solid {{track}}; padding: {{s_xxs}}px {{s_sm}}px; }
 frame > border, .frame { border: 1px solid {{track}}; border-radius: {{R}}px; }
+/* A toolbar already draws its border-bottom; a framed list right below it (shadow-type in, e.g.
+   system-config-printer's job list) would add its own top line, drawing two. */
+toolbar + scrolledwindow.frame, .toolbar + scrolledwindow.frame, toolbar + frame > border { border-top-width: 0; }
 popover scrolledwindow.frame { {{b_normal}} border-radius: {{R}}px; }
+/* A framed scrolled window already draws the border; the text view inside must not add a second. */
+scrolledwindow.frame > textview.view, scrolledwindow.frame > textview.view:hover, scrolledwindow.frame > textview.view:focus, scrolledwindow.frame > textview.view:disabled { border: none; border-image: none; border-radius: 0; }
 frame > border.flat, frame.flat > border, .frame.flat, scrolledwindow, viewport, viewport.frame, frame scrolledwindow.frame, placessidebar, placessidebar.frame, placessidebar > viewport.frame, placessidebar > border, filechooser scrolledwindow.frame { border: none; border-radius: {{R}}px; }
 frame > label { margin: 0 {{s_xs}}px; padding: 0 {{s_xxs}}px; }
 scrolledwindow undershoot.top, scrolledwindow undershoot.bottom, scrolledwindow undershoot.left, scrolledwindow undershoot.right,

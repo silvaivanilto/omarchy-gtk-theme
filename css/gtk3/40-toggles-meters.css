@@ -56,3 +56,7 @@ scale:disabled highlight, scale:disabled slider { background-color: {{faint}}; }
 scale marks indicator { background-color: {{bg}}; min-width: {{mark_w}}px; min-height: {{mark_h}}px; }
 scale.vertical marks indicator { min-width: {{mark_h}}px; min-height: {{mark_w}}px; }
 scale value { color: {{dim}}; font-size: {{f_bodySmall}}px; }
+/* Cell-renderer checks (treeview.view check) lose their border to the base theme, which leaves an
+   unchecked cell invisible; give them the same box as GTK 4's. */
+treeview.view check, treeview.view radio { background-color: {{normal_fill}}; border: {{nb}}px solid {{normal_border}}; }
+treeview.view check:checked, treeview.view radio:checked, treeview.view check:indeterminate { background-color: {{selected_fill}}; border-color: {{chk_b_col}}; color: {{accent}}; }

@@ -1,6 +1,9 @@
 /* Layer 1: In-window surfaces — Omarchy / Folio hairlines */
 separator { background-color: var(--om-track); min-width: 1px; min-height: 1px; }
-paned > separator { background: var(--om-track); min-width: 1px; min-height: 1px; }
+paned.horizontal > separator, paned.horizontal > separator.wide { background-color: transparent; background-image: linear-gradient(to bottom, var(--om-track), var(--om-track)); background-size: 1px 100%; background-position: center; background-repeat: no-repeat; min-width: 1px; min-height: 1px; }
+paned.horizontal > separator.wide { min-width: {{paned_wide}}px; }
+paned.vertical > separator, paned.vertical > separator.wide { background-color: transparent; background-image: linear-gradient(to right, var(--om-track), var(--om-track)); background-size: 100% 1px; background-position: center; background-repeat: no-repeat; min-width: 1px; min-height: 1px; }
+paned.vertical > separator.wide { min-height: {{paned_wide}}px; }
 .sidebar-pane:dir(ltr), .sidebar-pane.end:dir(rtl) { border-right: 1px solid var(--om-track); }
 .sidebar-pane:dir(rtl), .sidebar-pane.end:dir(ltr) { border-left: 1px solid var(--om-track); }
 headerbar { background: {{chrome_bg}}; background-clip: border-box; color: var(--om-fg); border-bottom: 1px solid var(--om-track); min-height: {{header_min_h}}px; padding: {{s_xxs}}px {{s_sm}}px; border-radius: {{R}}px {{R}}px 0 0; }
@@ -14,7 +17,10 @@ searchbar > revealer > box { background: {{chrome_bg}}; background-clip: border-
 .inline-toolbar, .inline-toolbar:backdrop { background: {{chrome_bg}}; color: var(--om-fg); border: 1px solid var(--om-track); border-radius: 0 0 {{R}}px {{R}}px; padding: {{s_xxs}}px; }
 .inline-toolbar separator, .inline-toolbar > separator { background-color: transparent; border: none; }
 frame, frame > border, .frame { border: 1px solid var(--om-track); border-radius: {{R}}px; }
-scrolledwindow, viewport, scrolledwindow.frame, list.boxed-list frame, list.boxed-list .frame, frame > border.flat, frame.flat, .frame.flat { border: none; border-radius: {{R}}px; }
+scrolledwindow, viewport, frame scrolledwindow.frame, .card scrolledwindow.frame, list.boxed-list frame, list.boxed-list .frame, frame > border.flat, frame.flat, .frame.flat { border: none; border-radius: {{R}}px; }
+/* A framed scrolled window already draws the border; the text view inside must not add a second. */
+scrolledwindow.frame > textview.view, scrolledwindow.frame > textview.view:hover, scrolledwindow.frame > textview.view:focus-within, scrolledwindow.frame > textview.view:disabled { border: none; border-image: none; border-radius: 0; }
+statusbar { background: {{chrome_bg}}; color: var(--om-dim); font-size: {{f_bodySmall}}px; padding: {{s_xxs}}px {{s_sm}}px; }
 undershoot.top, undershoot.bottom, undershoot.left, undershoot.right { background: none; }
 .card { background: var(--om-normal-fill); color: var(--om-fg); border-radius: {{R}}px; border: 1px solid var(--om-track); }
 .card:hover.activatable { background: var(--om-hover-fill); }

@@ -52,7 +52,12 @@ treeview.view header button:disabled, treeview header button:disabled { color: {
 treeview.view.expander, expander arrow, expander title > arrow { color: {{dim}}; }
 treeview.view.expander:hover, expander arrow:hover, expander arrow:focus, expander title > arrow:hover, expander title > arrow:focus { color: {{fg}}; }
 
-calendar { color: {{fg}}; border: 1px solid {{normal_border}}; border-radius: {{R}}px; font-size: {{f_bodySmall}}px; padding: {{s_xs}}px; }
+/* GTK 3's GtkStackSidebar draws no box of its own; its scrolled window carries the divider. */
+stacksidebar:dir(ltr) > scrolledwindow { border: none; border-right: 1px solid {{track}}; }
+stacksidebar:dir(rtl) > scrolledwindow { border: none; border-left: 1px solid {{track}}; }
+/* GtkStackSidebar puts a separator between every row in GTK 3; GTK 4's has none. */
+stacksidebar list separator { background-color: transparent; background-image: none; min-height: 0; }
+calendar { color: {{fg}}; border: none; border-radius: {{R}}px; font-size: {{f_bodySmall}}px; padding: {{s_xs}}px; }
 calendar.header { border: none; }
 calendar:selected { background-color: {{accent_fill}}; color: {{accent}}; font-weight: bold; border-radius: {{r}}px; }
 calendar:indeterminate { color: {{faint}}; }

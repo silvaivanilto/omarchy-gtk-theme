@@ -358,7 +358,9 @@ function readHyprOption(option, fallback) {
     const sockPath = hyprSocketPath('.socket.sock');
     if (sockPath) {
         try {
-            const client = new Gio.SocketClient();
+            // This runs on the UI thread: bound connect and every read so a stalled Hyprland
+            // cannot freeze the window (tokens.py uses 0.5 s; GSocketClient takes whole seconds).
+            const client = new Gio.SocketClient({timeout: 1});
             const conn = client.connect(
                 Gio.UnixSocketAddress.new(sockPath),
                 null
@@ -590,15 +592,22 @@ export function resolveFallbackState() {
         parseColor(colors.muted || colors.color8) ||
         (isDark ? darkerColor(fg, 2.0) : mixColor(fg, bg, 0.5));
 
-    const envRounding = envOpt('ROUNDING');
+    // Non-finite or malformed values fall back, matching tokens.py `_finite_float`.
+    const finiteOr = (raw, fallback) => {
+        const n = Number(raw);
+        return raw !== null && raw !== undefined && String(raw).trim() !== '' && Number.isFinite(n)
+            ? n
+            : fallback;
+    };
+    const envRounding = finiteOr(envOpt('ROUNDING'), null);
     const radius = Math.max(
         0,
         Math.round(
             envRounding !== null
-                ? Number(envRounding) || 0
+                ? envRounding
                 : pinnedDir
                   ? 0
-                  : readHyprOption('decoration:rounding', 0)
+                  : finiteOr(readHyprOption('decoration:rounding', 0), 0)
         )
     );
 
@@ -610,12 +619,10 @@ export function resolveFallbackState() {
               ? false
               : readHyprOption('animations:enabled', 1) === 0;
 
-    const baseSize = Math.max(
-        1,
-        Math.round(Number(shell['font.base-size'] ?? 12)) || 12
-    );
-    const scaleRaw = Number(shell['spacing.scale'] ?? 1);
-    const scaleNum = Number.isFinite(scaleRaw) ? Math.max(0, scaleRaw) : 1;
+    const baseRaw = finiteOr(shell['font.base-size'] ?? 12, null);
+    const baseSize = baseRaw === null ? 12 : Math.max(1, Math.round(baseRaw));
+    const scaleRaw = finiteOr(shell['spacing.scale'] ?? 1, null);
+    const scaleNum = scaleRaw === null ? 1 : Math.max(0, scaleRaw);
     const scaleWithFont = !['false', '0', 'no', 'off'].includes(
         String(shell['spacing.scale-with-font'] || 'true').toLowerCase()
     );
@@ -623,20 +630,12 @@ export function resolveFallbackState() {
     const spaceScaled = px =>
         px <= 0 ? 0 : Math.max(1, Math.round(px * spacingScale));
     const spTok = (key, basePx) => {
-        const raw = shell[`spacing.${key}`];
-        if (raw !== undefined) {
-            const n = Number(raw);
-            if (Number.isFinite(n)) return Math.max(0, Math.round(n));
-        }
-        return spaceScaled(basePx);
+        const n = finiteOr(shell[`spacing.${key}`], null);
+        return n === null ? spaceScaled(basePx) : Math.max(0, Math.round(n));
     };
     const fpTok = (key, mult) => {
-        const raw = shell[`font.${key}`];
-        if (raw !== undefined) {
-            const n = Number(raw);
-            if (Number.isFinite(n)) return Math.max(1, Math.round(n));
-        }
-        return Math.max(1, Math.round(baseSize * mult));
+        const n = finiteOr(shell[`font.${key}`], null);
+        return n === null ? Math.max(1, Math.round(baseSize * mult)) : Math.max(1, Math.round(n));
     };
 
     const themeName =
@@ -1218,7 +1217,7 @@ export function buildColorsCss(state) {
 
 const CSS_GTK4_DIR = GLib.build_filenamev([
     GLib.path_get_dirname(
-        GLib.path_get_dirname(import.meta.url.replace('file://', ''))
+        GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0])
     ),
     'css',
     'gtk4',
@@ -1422,6 +1421,7 @@ export function buildStructureCss(state) {
         space_24: space24,
         sb_thin: Math.max(2, Math.floor(s.scrollbarThickness / 2)),
         tab_close_size: tabCloseSize,
+        paned_wide: Math.max(3, space(5)),
     };
     return renderCssDir(CSS_GTK4_DIR, ctx);
 }

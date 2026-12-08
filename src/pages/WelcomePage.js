@@ -262,7 +262,7 @@ export const WelcomePage = GObject.registerClass(
         }
 
         _createSvgIcon(filename) {
-            const scriptPath = import.meta.url.replace('file://', '');
+            const scriptPath = GLib.filename_from_uri(import.meta.url)[0];
             const scriptDir = GLib.path_get_dirname(scriptPath);
             const projectRoot = GLib.path_get_dirname(
                 GLib.path_get_dirname(scriptDir)

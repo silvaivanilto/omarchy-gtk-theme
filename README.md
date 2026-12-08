@@ -49,7 +49,7 @@ npm start              # or: gjs -m src/main.js
 
 ```bash
 bin/omarchy-gtk-apply                  # generate ~/.config/gtk-{3,4}.0/omarchy.css
-bin/omarchy-gtk-apply --install-hooks  # re-apply on Omarchy theme-set / font-set
+bin/omarchy-gtk-apply --install-hooks  # re-apply on Omarchy theme-set / font-set (re-run after moving the checkout)
 bin/omarchy-gtk-apply --enable-watch   # or use a systemd user watcher instead
 bin/omarchy-gtk-apply --uninstall      # remove overrides, hooks and watcher
 ```
@@ -65,7 +65,9 @@ Each run also syncs, from the active Omarchy theme:
 | Icon theme    | `~/.config/omarchy/icons.theme` or `icons.theme` (defaults to Adwaita) | `gtk-icon-theme-name`, GNOME `icon-theme`, `-gtk-icon-style: symbolic` + drive, folder, search-magnifier and eject overrides from the installed [xapp-symbolic-icons](https://github.com/xapp-project/xapp-symbolic-icons) (`-symbolic` names are symlinks; plain names are copies painted in the theme foreground) |
 | Light / dark  | `mode` in `colors.toml`                          | `gtk-application-prefer-dark-theme`, GNOME `color-scheme`                  |
 
-Use `--no-settings` to skip the `settings.ini` and GNOME settings. `--uninstall` removes the keys it wrote from `settings.ini`. `OMARCHY_GTK_ICON_THEME` pins the icon theme.
+Use `--no-settings` to skip the `settings.ini` and GNOME settings. A `settings.ini` that cannot be parsed is left untouched. `--uninstall` removes the keys it wrote from `settings.ini`, resets the GNOME `font-name`, and lets Omarchy re-apply its own `color-scheme` and `icon-theme` (`omarchy-theme-set-gnome`).
+
+The hooks are small scripts that call `bin/omarchy-gtk-apply` by its absolute path. If the checkout is moved or deleted, they show a notification instead of failing silently; run `--install-hooks` again from the new location. `OMARCHY_GTK_ICON_THEME` pins the icon theme.
 
 ### Standalone CSS in your own application
 

@@ -18,4 +18,9 @@ window.csd, window.csd:backdrop, window.csd.tiled, window.solid-csd, window.soli
 .dim-label, .subtitle, label.dim-label, row .subtitle, .dimmed { color: var(--om-dim); opacity: 1; }
 label:disabled, *:disabled > label { color: var(--om-faint); }
 selection, *:selected selection, text selection, label selection, entry selection { background-color: var(--om-selection); color: var(--om-fg); }
-link, .link { color: var(--om-accent); }
+link, .link:not(label) { color: var(--om-accent); }
+/* Plain GTK 4 apps use GTK's built-in Default theme, which paints views a fixed #2d2d2d instead of
+   reading --view-bg-color; give them the same view surface as GTK 3. */
+.view, iconview { background-color: {{chrome_bg}}; color: var(--om-fg); }
+.view:disabled, iconview:disabled { background-color: {{chrome_bg}}; color: var(--om-faint); }
+iconview:selected, iconview:selected:focus { background-color: var(--om-accent-fill); color: var(--om-accent); }

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shlex
 import shutil
 import sys
 from pathlib import Path
@@ -13,6 +14,7 @@ from omarchy_gtk.css import generate_gtk3_css, generate_gtk4_css
 from omarchy_gtk.desktop import (
     _systemctl_user,
     apply_state,
+    restore_gsettings,
     sync_gtk_settings_ini,
     update_import_block,
     write_if_changed,
@@ -25,8 +27,29 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 BIN_DIR = ROOT_DIR / "bin"
 
 
+def hook_script(apply_bin: Path) -> str:
+    """The hook Omarchy runs on theme-set / font-set.
+
+    A standalone script rather than a symlink into the checkout: if the checkout is moved or deleted,
+    a symlink would dangle and the GTK theme would silently stop following Omarchy; this says so instead.
+    """
+    return (
+        "#!/bin/bash\n"
+        "# Installed by omarchy-gtk-apply --install-hooks; remove with omarchy-gtk-apply --uninstall.\n"
+        f"APPLY={shlex.quote(str(apply_bin))}\n"
+        'if [[ ! -x $APPLY ]]; then\n'
+        '  msg="omarchy-gtk-theme is gone from $APPLY, so GTK apps no longer follow the Omarchy theme. '
+        'Run bin/omarchy-gtk-apply --install-hooks from its new location, or delete ${BASH_SOURCE[0]}."\n'
+        '  echo "$msg" >&2\n'
+        '  command -v notify-send >/dev/null && notify-send -u critical "Omarchy GTK theme" "$msg"\n'
+        "  exit 0\n"
+        "fi\n"
+        'exec "$APPLY" --quiet\n'
+    )
+
+
 def sync_omarchy_hooks(config_home: Path, uninstall: bool) -> list[Path]:
-    hook_src = BIN_DIR / "omarchy-gtk-hook"
+    apply_bin = BIN_DIR / "omarchy-gtk-apply"
     targets = [
         config_home / "omarchy/hooks/theme-set.d/omarchy-gtk-hook",
         config_home / "omarchy/hooks/font-set.d/omarchy-gtk-hook",
@@ -38,16 +61,21 @@ def sync_omarchy_hooks(config_home: Path, uninstall: bool) -> list[Path]:
                 dst.unlink()
                 changed.append(dst)
             continue
-        if not hook_src.is_file():
+        if not apply_bin.is_file():
             continue
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        if dst.is_symlink() and dst.resolve() == hook_src.resolve():
-            continue
-        if dst.exists() or dst.is_symlink():
+        # Older releases installed a symlink into the checkout; never write through it into bin/.
+        if dst.is_symlink():
             dst.unlink()
-        dst.symlink_to(hook_src)
-        changed.append(dst)
+        if write_if_changed(dst, hook_script(apply_bin)):
+            changed.append(dst)
+        dst.chmod(0o755)
     return changed
+
+
+def _systemd_quote(arg: str) -> str:
+    """Quote one ExecStart argument so paths with spaces, quotes, `%` or `$` survive systemd's parser."""
+    escaped = arg.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$")
+    return f'"{escaped}"'
 
 
 def sync_watch_service(config_home: Path, enable: bool, quiet: bool) -> None:
@@ -73,7 +101,7 @@ def sync_watch_service(config_home: Path, enable: bool, quiet: bool) -> None:
         "Description=Omarchy GTK3/GTK4 live theme & rounding watcher\n"
         "After=graphical-session.target\n\n"
         "[Service]\n"
-        f"ExecStart={apply_bin} --watch --quiet\n"
+        f"ExecStart={_systemd_quote(apply_bin)} --watch --quiet\n"
         "Restart=on-failure\n"
         "RestartSec=2\n\n"
         "[Install]\n"
@@ -155,6 +183,8 @@ def main() -> int:
         (gtk3_dir / "omarchy-xdg-portal.css").unlink(missing_ok=True)
         sync_gtk_settings_ini(gtk4_dir, None)
         sync_gtk_settings_ini(gtk3_dir, None)
+        if config_home.resolve() == (Path.home() / ".config").resolve():
+            restore_gsettings()
         sync_omarchy_hooks(config_home, uninstall=True)
         sync_symbolic_folder_icons({}, _xdg_dir("XDG_DATA_HOME", ".local/share"), uninstall=True)
         sync_watch_service(config_home, enable=False, quiet=args.quiet)

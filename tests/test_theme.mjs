@@ -82,7 +82,7 @@ function testParseColor() {
 }
 
 function testResolverAndCssParity() {
-    const here = GLib.path_get_dirname(import.meta.url.replace('file://', ''));
+    const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
     const projectRoot = GLib.path_get_dirname(here);
     const fixturesRoot = GLib.build_filenamev([projectRoot, 'tests', 'fixtures', 'themes']);
     const expectedRoot = GLib.build_filenamev([projectRoot, 'tests', 'fixtures', 'expected']);
@@ -339,7 +339,7 @@ function pumpContextUntil(pred, timeoutMs) {
 }
 
 function testLiveThemeSwitch() {
-    const here = GLib.path_get_dirname(import.meta.url.replace('file://', ''));
+    const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
     const projectRoot = GLib.path_get_dirname(here);
     const fixturesRoot = GLib.build_filenamev([
         projectRoot,
@@ -474,7 +474,7 @@ testI18nLanguageResolution();
 testResolverAndCssParity();
 
 function testPythonJsSyntheticParity() {
-    const here = GLib.path_get_dirname(import.meta.url.replace('file://', ''));
+    const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
     const projectRoot = GLib.path_get_dirname(here);
     const tmp = GLib.dir_make_tmp('omarchy-gtk-pyjs-XXXXXX');
     const saved = {
