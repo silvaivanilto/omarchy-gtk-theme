@@ -17,12 +17,49 @@ https://github.com/user-attachments/assets/8e303c25-ec9b-4026-ac5c-f580e9f0c865
 
 ## Requirements
 
-| Use            | Requirements                      |
-| -------------- | --------------------------------- |
-| Showcase       | GJS, GTK 4, libadwaita 1          |
-| Desktop CSS    | Python 3.10+                      |
-| Development    | Node.js and npm (formatting only) |
-| Standalone CSS | None                              |
+| Use            | Requirements                                                                    |
+| -------------- | ------------------------------------------------------------------------------- |
+| Showcase       | GJS, GTK 4, libadwaita 1                                                        |
+| Desktop CSS    | Python 3.10+, Papirus icon theme, fontconfig, GLib (`gsettings`)                |
+| Live watcher   | PyGObject (`--watch` / `--enable-watch`)                                        |
+| Development    | Node.js and npm (formatting only)                                               |
+| Standalone CSS | None                                                                            |
+
+### On Omarchy
+
+Install everything the desktop theme, the live watcher and the showcase need in one go (`omarchy pkg add` only installs what is missing):
+
+```bash
+omarchy pkg add python python-gobject python-cairo papirus-icon-theme \
+  gtk3 gtk4 libadwaita gjs glib2 fontconfig xdg-desktop-portal-gtk rsync
+```
+
+| Package                  | Why                                                                                   |
+| ------------------------ | ------------------------------------------------------------------------------------- |
+| `python`                 | Runs `bin/omarchy-gtk-apply`                                                          |
+| `python-gobject`         | Event-driven watcher (`--watch`, `omarchy-gtk-watch.service`)                         |
+| `python-cairo`           | Exact font line height when the font file cannot be read directly (optional)          |
+| `papirus-icon-theme`     | The only supported icon pack (`Papirus-Dark` / `Papirus-Light`)                      |
+| `gtk3`, `gtk4`           | The toolkits being themed                                                             |
+| `libadwaita`, `gjs`      | Showcase application                                                                  |
+| `glib2`                  | `gsettings` sync of font, icon theme and color scheme                                 |
+| `fontconfig`             | Resolves the `monospace` font (`fc-match`)                                            |
+| `xdg-desktop-portal-gtk` | File chooser themed by `omarchy-xdg-portal.css`                                   |
+| `rsync`                  | Installing / updating the user copy below                                             |
+
+Then install a fixed copy (independent of your git checkout) and enable the hooks and the watcher:
+
+```bash
+DEST=~/.local/share/omarchy-gtk-theme
+mkdir -p "$DEST" ~/.local/bin
+rsync -a --delete --exclude '__pycache__' {bin,omarchy_gtk,css,src,resources,LICENSE,README.md} "$DEST/"
+ln -sfn "$DEST/bin/omarchy-gtk-apply" ~/.local/bin/omarchy-gtk-apply
+omarchy-gtk-apply --install-hooks --enable-watch
+```
+
+Run the `rsync` line again (and `systemctl --user restart omarchy-gtk-watch.service`) after pulling updates. `omarchy-gtk-apply --uninstall` removes the CSS, hooks, watcher and generated icons; delete `$DEST` and the `~/.local/bin` link by hand.
+
+### Other distributions
 
 Install the showcase dependencies:
 
