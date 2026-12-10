@@ -6,11 +6,13 @@ import configparser
 import json
 import os
 import re
+import sys
 from pathlib import Path
 
 from omarchy_gtk.tokens import _env_opt, _xdg_dir, parse_hex_rgba
 
 DEFAULT_ICON_THEME = "Papirus"
+PAPIRUS_THEMES = ("Papirus", "Papirus-Dark", "Papirus-Light")
 ICON_STAMP_NAME = ".omarchy-gtk-icons.json"
 
 DRIVE_ICON_NAMES = (
@@ -30,7 +32,6 @@ DRIVE_ICON_NAMES = (
     "media-floppy",
     "media-optical",
     "media-optical-bd",
-    "media-optical-cd",
     "media-optical-cd-audio",
     "media-optical-dvd",
     "media-removable",
@@ -44,6 +45,7 @@ DRIVE_ICON_ALIASES: dict[str, str] = {
     "drive-harddisk-root": "drive-harddisk-system",
     "drive-virtual": "drive-harddisk",
     "media-cdrom": "media-optical",
+    "media-optical-cd": "media-optical",
     "media-optical-audio": "media-optical-cd-audio",
     "media-optical-blu-ray": "media-optical-bd",
     "media-optical-data": "media-optical",
@@ -110,20 +112,16 @@ def icon_theme_installed(name: str) -> bool:
 
 
 def resolve_icon_theme(theme_dir: Path) -> str:
-    """Icon theme from OMARCHY_GTK_ICON_THEME/OMARCHY_UI_ICON_THEME, ~/.config/omarchy/icons.theme, theme icons.theme, or default."""
+    """Icon pack: always Papirus (light/dark variant picked by `desktop_settings`).
+
+    Omarchy's `icons.theme` files are deliberately ignored. OMARCHY_GTK_ICON_THEME /
+    OMARCHY_UI_ICON_THEME may only pin one Papirus variant; any other value is ignored.
+    """
     pinned = _env_opt("ICON_THEME")
-    if pinned:
+    if pinned in PAPIRUS_THEMES:
         return pinned
-    candidates = [theme_dir / "icons.theme"]
-    if not _env_opt("THEME_DIR"):
-        candidates.insert(0, _xdg_dir("XDG_CONFIG_HOME", ".config") / "omarchy/icons.theme")
-    for path in candidates:
-        try:
-            for line in path.read_text(encoding="utf-8").splitlines():
-                if line.strip():
-                    return line.strip()
-        except OSError:
-            pass
+    if pinned:
+        print(f"omarchy-gtk-apply: icon theme {pinned!r} ignored; only Papirus is supported.", file=sys.stderr)
     return DEFAULT_ICON_THEME
 
 
@@ -161,6 +159,27 @@ def _theme_icon_subdirs(icon_theme: str) -> tuple[list[str], list[str], list[str
     )
 
 
+_WARNED_FOREIGN: set[str] = set()
+
+
+def _is_foreign_theme(theme_dir: Path) -> bool:
+    """True for a real icon theme installed in the user's data dir (it has `index.theme`).
+
+    The overlays this project writes never contain `index.theme`, so a directory that has one
+    (e.g. Papirus installed per-user by its official script) belongs to the user: never write
+    into it and never delete anything from it.
+    """
+    if not (theme_dir / "index.theme").exists():
+        return False
+    if theme_dir.name not in _WARNED_FOREIGN:
+        _WARNED_FOREIGN.add(theme_dir.name)
+        print(
+            f"omarchy-gtk-apply: {theme_dir} is an installed icon theme; leaving its icons untouched.",
+            file=sys.stderr,
+        )
+    return True
+
+
 def _prune_empty_dirs(start: Path, stop_at: Path) -> None:
     d = start
     while d != stop_at and d != d.parent:
@@ -178,6 +197,8 @@ def _prune_symbolic_overrides(icons_root: Path, filenames: set[str], keep: set[s
     changed = False
     for theme_dir in icons_root.iterdir():
         if not theme_dir.is_dir() or theme_dir.name == "hicolor" or (keep and theme_dir.name in keep):
+            continue
+        if _is_foreign_theme(theme_dir):
             continue
         for kind in ("places", "mimetypes", "devices", "panel"):
             for sub in theme_dir.glob(f"*/{kind}"):
@@ -229,6 +250,8 @@ def _prune_papirus_folder_overrides(icons_root: Path, keep: set[str] | None = No
             continue
         if keep and theme_dir.name in keep:
             continue
+        if _is_foreign_theme(theme_dir):
+            continue
         for sub in theme_dir.glob("*/places"):
             for entry in list(sub.iterdir()):
                 if entry.is_symlink() or entry.is_file():
@@ -247,40 +270,19 @@ def sync_symbolic_drive_icons(state: dict, data_home: Path, uninstall: bool = Fa
         return _prune_symbolic_overrides(icons_root, ALL_DRIVE_SVGS)
 
     active_theme = desktop_settings(state)["gtk-icon-theme-name"]
-    adw_dev = Path("/usr/share/icons/Adwaita/symbolic/devices")
-    adw_places = Path("/usr/share/icons/Adwaita/symbolic/places")
-    # Prefer Papirus symbolic SVGs first (matching the Omarchy default icon theme),
-    # falling back to Adwaita only for icons Papirus does not ship (e.g. media-optical-cd).
+    if not active_theme.startswith("Papirus"):
+        return _prune_symbolic_overrides(icons_root, ALL_DRIVE_SVGS)
+    # Papirus symbolic SVGs only: the active variant first, then base Papirus.
     src_candidates: list[Path] = []
-    if active_theme.startswith("Yaru"):
-        yaru_dev = Path("/usr/share/icons/Yaru/scalable/devices")
-        if yaru_dev.is_dir():
-            src_candidates.append(yaru_dev)
-    papirus_dirs: list[Path] = []
-    if active_theme.startswith("Papirus"):
-        papirus_dirs.extend(
-            (
-                Path(f"/usr/share/icons/{active_theme}/16x16/symbolic/devices"),
-                Path(f"/usr/share/icons/{active_theme}/16x16/symbolic/places"),
-            )
-        )
-    papirus_dirs.extend(
-        (
-            Path("/usr/share/icons/Papirus/16x16/symbolic/devices"),
-            Path("/usr/share/icons/Papirus/16x16/symbolic/places"),
-        )
-    )
-    for cand in papirus_dirs:
-        if cand.is_dir() and cand not in src_candidates:
-            src_candidates.append(cand)
-    if adw_dev.is_dir():
-        src_candidates.append(adw_dev)
-    if adw_places.is_dir():
-        src_candidates.append(adw_places)
+    for theme_cand in dict.fromkeys((active_theme, "Papirus")):
+        for kind in ("devices", "places"):
+            cand = Path(f"/usr/share/icons/{theme_cand}/16x16/symbolic/{kind}")
+            if cand.is_dir():
+                src_candidates.append(cand)
     if not src_candidates:
         return False
 
-    themes = [active_theme] if active_theme.startswith("Papirus") else (["Adwaita"] if active_theme == "Adwaita" else ["Adwaita", active_theme])
+    themes = [active_theme]
     changed = _prune_symbolic_overrides(icons_root, ALL_DRIVE_SVGS, keep=set(themes))
 
     fg_c = parse_hex_rgba(state["tokens"]["palette"]["foreground"])
@@ -303,11 +305,9 @@ def sync_symbolic_drive_icons(state: dict, data_home: Path, uninstall: bool = Fa
         return changed
 
     for theme_name in themes:
-        _, _, device_subs, panel_subs = (
-            ([], [], ["16x16/devices", "scalable/devices"], [])
-            if theme_name == "Adwaita"
-            else _theme_icon_subdirs(theme_name)
-        )
+        if _is_foreign_theme(icons_root / theme_name):
+            continue
+        _, _, device_subs, panel_subs = _theme_icon_subdirs(theme_name)
         for sub in device_subs:
             tdir = icons_root / theme_name / sub
             tdir.mkdir(parents=True, exist_ok=True)
@@ -344,6 +344,8 @@ def sync_papirus_folder_icons(state: dict, data_home: Path, uninstall: bool = Fa
     fg_c = parse_hex_rgba(state["tokens"]["palette"]["foreground"])
     fg_hex = f"#{int(fg_c[0]):02x}{int(fg_c[1]):02x}{int(fg_c[2]):02x}"
     changed = _prune_papirus_folder_overrides(icons_root, keep={active_theme})
+    if _is_foreign_theme(icons_root / active_theme):
+        return changed
     sys_roots = [Path("/usr/share/icons"), Path("/usr/local/share/icons")]
     places_subs, _, _, _ = _theme_icon_subdirs(active_theme)
     sizes = [sub.split("/", 1)[0] for sub in places_subs] or ["16x16", "22x22", "24x24", "32x32", "48x48", "64x64"]
@@ -354,7 +356,6 @@ def sync_papirus_folder_icons(state: dict, data_home: Path, uninstall: bool = Fa
     for cand in (
         Path(f"/usr/share/icons/{active_theme}/16x16/symbolic/places/network-workgroup-symbolic.svg"),
         Path("/usr/share/icons/Papirus/16x16/symbolic/places/network-workgroup-symbolic.svg"),
-        Path("/usr/share/icons/Adwaita/symbolic/places/network-workgroup-symbolic.svg"),
     ):
         if cand.is_file():
             net_wg_svg = _recolor_symbolic_svg(cand.read_text(encoding="utf-8", errors="replace"), fg_hex)
@@ -503,14 +504,9 @@ def sync_papirus_folder_icons(state: dict, data_home: Path, uninstall: bool = Fa
 
 
 def sync_symbolic_folder_icons(state: dict, data_home: Path, uninstall: bool = False) -> bool:
-    """Override colored place/folder icons in Adwaita and the active icon theme with symbolic SVGs."""
+    """Sync the Papirus overlay: theme-colored symbolic places/drives (16 px) and accent folders (larger)."""
     from omarchy_gtk.desktop import desktop_settings, write_if_changed
 
-    pap_dir = Path("/usr/share/icons/Papirus/16x16/symbolic/places")
-    adw_dir = Path("/usr/share/icons/Adwaita/symbolic/places")
-    pap_mime = Path("/usr/share/icons/Papirus/16x16/symbolic/mimetypes/inode-directory-symbolic.svg")
-    adw_mime = Path("/usr/share/icons/Adwaita/symbolic/mimetypes/inode-directory-symbolic.svg")
-    mime_src = pap_mime if pap_mime.is_file() else adw_mime
     names = [
         "folder",
         "folder-documents",
@@ -549,7 +545,7 @@ def sync_symbolic_folder_icons(state: dict, data_home: Path, uninstall: bool = F
     ac_c = parse_hex_rgba(state["tokens"]["palette"]["accent"])
     ac_hex = f"#{int(ac_c[0]):02x}{int(ac_c[1]):02x}{int(ac_c[2]):02x}"
     desired_stamp = {
-        "v": 4,
+        "v": 5,
         "iconTheme": active_theme,
         "fg": fg_hex,
         "accent": ac_hex,
@@ -570,60 +566,9 @@ def sync_symbolic_folder_icons(state: dict, data_home: Path, uninstall: bool = F
         write_if_changed(stamp_path, json.dumps(desired_stamp, sort_keys=True) + "\n")
         return c_sym or c_pap or c_drv
 
-    _prune_papirus_folder_overrides(icons_root)
-    yaru_dir = Path("/usr/share/icons/Yaru/scalable/places")
-    use_yaru = active_theme.startswith("Yaru") and yaru_dir.is_dir()
-    place_dirs = [d for d in (yaru_dir if use_yaru else None, pap_dir, adw_dir) if d is not None and d.is_dir()]
-    if not place_dirs:
-        res = sync_symbolic_drive_icons(state, data_home, uninstall=False)
-        icons_root.mkdir(parents=True, exist_ok=True)
-        write_if_changed(stamp_path, json.dumps(desired_stamp, sort_keys=True) + "\n")
-        return res
-
-    themes = ["Adwaita"] if active_theme == "Adwaita" else ["Adwaita", active_theme]
-    changed = _prune_symbolic_overrides(icons_root, all_svgs, keep=set(themes))
-
-    rendered: dict[str, str] = {}
-    for name in names:
-        src = next((d / f"{name}-symbolic.svg" for d in place_dirs if (d / f"{name}-symbolic.svg").is_file()), None)
-        if src is not None:
-            svg = _recolor_symbolic_svg(src.read_text(encoding="utf-8", errors="replace"), fg_hex)
-            rendered[f"{name}.svg"] = svg
-            rendered[f"{name}-symbolic.svg"] = svg
-    if "folder-drag-accept.svg" in rendered and not use_yaru:
-        rendered["folder-open.svg"] = rendered["folder-drag-accept.svg"]
-    elif "folder.svg" in rendered:
-        rendered["folder-open.svg"] = rendered["folder.svg"]
-        if use_yaru:
-            rendered["folder-drag-accept.svg"] = rendered["folder.svg"]
-    mime_svg = (
-        rendered["folder.svg"]
-        if (use_yaru and "folder.svg" in rendered)
-        else (_recolor_symbolic_svg(mime_src.read_text(encoding="utf-8", errors="replace"), fg_hex) if mime_src.is_file() else None)
-    )
-
-    for theme_name in themes:
-        places_subs, mimes_subs, _, _ = (
-            (["16x16/places", "scalable/places"], ["16x16/mimetypes", "scalable/mimetypes"], [], [])
-            if theme_name == "Adwaita"
-            else _theme_icon_subdirs(theme_name)
-        )
-        for sub in places_subs:
-            tdir = icons_root / theme_name / sub
-            tdir.mkdir(parents=True, exist_ok=True)
-            for fname, svg in rendered.items():
-                if write_if_changed(tdir / fname, svg):
-                    changed = True
-            if mime_svg is not None and write_if_changed(tdir / "inode-directory.svg", mime_svg):
-                changed = True
-        for sub in mimes_subs:
-            if mime_svg is None:
-                break
-            mdir = icons_root / theme_name / sub
-            mdir.mkdir(parents=True, exist_ok=True)
-            if write_if_changed(mdir / "inode-directory.svg", mime_svg):
-                changed = True
-    c_drv = sync_symbolic_drive_icons(state, data_home, uninstall=False)
-    icons_root.mkdir(parents=True, exist_ok=True)
-    write_if_changed(stamp_path, json.dumps(desired_stamp, sort_keys=True) + "\n")
-    return c_drv or changed
+    # Only Papirus is supported: remove every overlay this project wrote (incl. legacy Adwaita ones).
+    c_sym = _prune_symbolic_overrides(icons_root, all_svgs | ALL_DRIVE_SVGS)
+    c_pap = _prune_papirus_folder_overrides(icons_root)
+    if stamp_path.is_file() or stamp_path.is_symlink():
+        stamp_path.unlink()
+    return c_sym or c_pap

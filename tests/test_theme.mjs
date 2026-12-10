@@ -144,6 +144,8 @@ function testResolverAndCssParity() {
                 if (themeName === 'tokyo-night' && radius === 0) {
                     const prevFont = GLib.getenv('OMARCHY_GTK_FONT_FAMILY');
                     GLib.setenv('OMARCHY_GTK_FONT_FAMILY', 'monospace', true);
+                    // src/style.css is the standalone baseline, generated with motion enabled.
+                    GLib.setenv('OMARCHY_GTK_REDUCE_MOTION', '0', true);
                     try {
                         const baseSt = resolveFallbackState();
                         const [, styleBytes] = GLib.file_get_contents(
@@ -158,6 +160,7 @@ function testResolverAndCssParity() {
                             'tokyo-night r=0 JS CSS matches src/style.css'
                         );
                     } finally {
+                        GLib.setenv('OMARCHY_GTK_REDUCE_MOTION', '1', true);
                         if (prevFont === null)
                             GLib.unsetenv('OMARCHY_GTK_FONT_FAMILY');
                         else GLib.setenv('OMARCHY_GTK_FONT_FAMILY', prevFont, true);

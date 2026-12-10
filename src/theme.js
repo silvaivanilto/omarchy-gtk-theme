@@ -1423,7 +1423,11 @@ export function buildStructureCss(state) {
         sb_thin: Math.max(2, Math.floor(s.scrollbarThickness / 2)),
         tab_close_size: tabCloseSize,
     };
-    return renderCssDir(CSS_GTK4_DIR, ctx);
+    // Mirrors omarchy_gtk/css.py REDUCED_MOTION_CSS (byte-for-byte parity with --print-gtk4).
+    const motionCss = tk.reduceMotion
+        ? '\n\n/* Hyprland animations disabled (or OMARCHY_GTK_REDUCE_MOTION=1): no GTK transitions. */\n* { transition: none; animation: none; }'
+        : '';
+    return renderCssDir(CSS_GTK4_DIR, ctx) + motionCss;
 }
 
 function lerpBorder(a, b, f) {

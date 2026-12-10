@@ -2,7 +2,7 @@
 
 A self-contained GTK 3 / GTK 4 / libadwaita theme and component showcase for Omarchy. It has no dependency on `omarchy-ui`, its libraries or its binaries.
 
-It follows the live Omarchy theme (colors, Hyprland rounding, fontconfig `monospace`, reduced motion) and ships a standalone Tokyo Night baseline in [`src/style.css`](src/style.css).
+It follows the live Omarchy theme (colors, Hyprland rounding, fontconfig `monospace`, reduced motion: with Hyprland `animations:enabled = false` the desktop CSS turns GTK transitions off) and ships a standalone Tokyo Night baseline in [`src/style.css`](src/style.css).
 
 https://github.com/user-attachments/assets/8e303c25-ec9b-4026-ac5c-f580e9f0c865
 
@@ -10,7 +10,7 @@ https://github.com/user-attachments/assets/8e303c25-ec9b-4026-ac5c-f580e9f0c865
 
 - **Desktop theming**: `bin/omarchy-gtk-apply` generates `omarchy.css` for GTK 3 and GTK 4 and keeps it in sync with the active Omarchy theme.
 - **Showcase application**: a GJS app that demonstrates the main GTK 4 and libadwaita widgets, grouped by category (buttons, inputs, lists, containers, dialogs, miscellaneous).
-- **Full desktop sync**: the Omarchy `theme-set` and `font-set` hooks regenerate the CSS and mirror the theme's font, icon theme (`icons.theme`) and light/dark mode to GTK `settings.ini` and GNOME settings.
+- **Full desktop sync**: the Omarchy `theme-set` and `font-set` hooks regenerate the CSS and mirror the theme's font, the Papirus icon pack and light/dark mode to GTK `settings.ini` and GNOME settings.
 - **Language-agnostic CSS**: `src/style.css` has no dependencies and loads from any GTK 4 binding.
 - **Built-in token resolver**: reads `colors.toml`, `shell.toml`, Hyprland options and fontconfig directly, so a single installation is enough.
 - **Hyprland corners**: follows `decoration:rounding` (default `0px`), using `min(4, radius)` on small parts.
@@ -62,10 +62,10 @@ Each run also syncs, from the active Omarchy theme:
 | ------------- | ------------------------------------------------ | -------------------------------------------------------------------------- |
 | Colors, shape | `colors.toml`, `shell.toml`, Hyprland rounding   | `~/.config/gtk-{3,4}.0/omarchy.css`                                        |
 | Font          | fontconfig `monospace` and the token font size   | CSS, `gtk-font-name`, GNOME `font-name`                                    |
-| Icon theme    | `~/.config/omarchy/icons.theme` or `icons.theme` (defaults to Papirus) | `gtk-icon-theme-name`, GNOME `icon-theme`, `-gtk-icon-style: symbolic` + Papirus symbolic drives/folders |
+| Icon theme    | Papirus only (`Papirus-Dark` / `Papirus-Light` by mode); Omarchy `icons.theme` is ignored | `gtk-icon-theme-name`, GNOME `icon-theme`, `-gtk-icon-style: symbolic` + Papirus symbolic drives/folders (no Adwaita sources) |
 | Light / dark  | `mode` in `colors.toml`                          | `gtk-application-prefer-dark-theme`, GNOME `color-scheme`                  |
 
-Use `--no-settings` to skip the `settings.ini` and GNOME settings. `--uninstall` removes the keys it wrote from `settings.ini`. `OMARCHY_GTK_ICON_THEME` pins the icon theme.
+Use `--no-settings` to skip the `settings.ini` and GNOME settings. `--uninstall` removes the keys it wrote from `settings.ini`. `OMARCHY_GTK_ICON_THEME` can only pin a Papirus variant (`Papirus`, `Papirus-Dark`, `Papirus-Light`). Requires `papirus-icon-theme`. Icon overrides are written only to overlay folders in `~/.local/share/icons`; an icon theme installed there (one with `index.theme`) is never modified. `gtk.css` and `settings.ini` that are symlinks (dotfiles) are updated in place and stay symlinks.
 
 ### Standalone CSS in your own application
 

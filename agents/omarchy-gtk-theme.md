@@ -12,8 +12,8 @@ independente e resolve os tokens por conta própria (`colors.toml`, `shell.toml`
 ## 2. Tokens
 
 - Fontes: `current/theme/colors.toml`, `current/theme/shell.toml`, `~/.config/omarchy/shell.toml` (usuário vence),
-  Hyprland (`decoration:rounding` -> `radius`, `general:gaps_out`, `animations:enabled` -> `reduceMotion`), fontconfig `monospace`,
-  `icons.theme`.
+  Hyprland (`decoration:rounding` -> `radius`, `animations:enabled` -> `reduceMotion`, que no desktop vira `* { transition: none; animation: none; }`), fontconfig `monospace`.
+  Ícones: só Papirus (`Papirus-Dark`/`Papirus-Light` pelo `mode`); `icons.theme` é ignorado e `OMARCHY_GTK_ICON_THEME` só aceita uma variante do Papirus. Sem Papirus instalado, avisa em vez de cair para o Adwaita.
 - Há dois resolvedores equivalentes: `resolve_state()` em `omarchy_gtk/tokens.py` (reexportado por `bin/omarchy-gtk-apply`) e `resolveFallbackState()` em `src/theme.js`.
   Ambos são validados contra `tests/fixtures/expected/*.json`.
 - Estados (`[controls]`): prioridade **pressed > focus > hover-cursor > selected > normal**. Preenchimentos: normal 0.04,
@@ -23,7 +23,7 @@ independente e resolve os tokens por conta própria (`colors.toml`, `shell.toml`
 - Raio: `radius` do Hyprland (padrão 0). Partes pequenas `min(4, radius)`; switches/knobs são os únicos redondos, e switches só
   viram pílula se `radius > 0`.
 - Overrides: `OMARCHY_GTK_THEME_DIR`, `OMARCHY_GTK_ROUNDING`, `OMARCHY_GTK_REDUCE_MOTION`, `OMARCHY_GTK_FONT_FAMILY`, `OMARCHY_GTK_ICON_THEME` (aceita `OMARCHY_UI_*` como fallback).
-- `bin/omarchy-gtk-apply`: também expõe `--dump-tokens` (JSON dos tokens resolvidos) e `--sync-baseline` (regenera `src/style.css`), usa escrita atômica + `flock`, filtra eventos irrelevantes no watcher, reconecta ao `.socket2.sock` do Hyprland a cada 2 s, prefere ícones simbólicos do Papirus (`-gtk-icon-style: symbolic` no GTK 3/4 + Papirus symbolic antes do Adwaita em `omarchy_gtk/icons.py`), e sincroniza pastas/drives Papirus com fast-path por carimbo `.omarchy-gtk-icons.json`.
+- `bin/omarchy-gtk-apply`: também expõe `--dump-tokens` (JSON dos tokens resolvidos) e `--sync-baseline` (regenera `src/style.css`), usa escrita atômica + `flock`, filtra eventos irrelevantes no watcher, reconecta ao `.socket2.sock` do Hyprland a cada 2 s, prefere ícones simbólicos do Papirus (`-gtk-icon-style: symbolic` no GTK 3/4; as sobreposições em `omarchy_gtk/icons.py` vêm só do Papirus, sem Adwaita/Yaru, e `media-optical-cd` é alias de `media-optical`), e sincroniza pastas/drives Papirus com fast-path por carimbo `.omarchy-gtk-icons.json`. Nunca escreve nem apaga em temas de ícones instalados pelo usuário (pasta com `index.theme`, ver `_is_foreign_theme`), e `gtk.css`/`settings.ini` simbólicos são atualizados no alvo (`write_if_changed(..., follow_symlinks=True)`). O hook é instalado como symlink e resolve o próprio caminho com `readlink -f`.
 
 ## 3. Filosofia visual (ordem em que agentes mais erram)
 

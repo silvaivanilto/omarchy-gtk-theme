@@ -117,6 +117,13 @@ def _control_metrics(tk: dict) -> dict[str, int]:
     }
 
 
+REDUCED_MOTION_CSS = "\n/* Hyprland animations disabled (or OMARCHY_GTK_REDUCE_MOTION=1): no GTK transitions. */\n* { transition: none; animation: none; }\n"
+
+
+def _motion_css(tk: dict) -> str:
+    return REDUCED_MOTION_CSS if tk.get("reduceMotion") else ""
+
+
 def _render_template(text: str, ctx: dict[str, object]) -> str:
     return _TPL_RE.sub(lambda m: str(ctx[m.group(1)]), text)
 
@@ -373,7 +380,7 @@ def generate_gtk4_css(state: dict) -> str:
         "chk_border_css": "var(--om-normal-border)" if border_is_none(ctrl["selected"]["border"]) else "var(--om-selected-border)",
     }
     header = f"/* Generated from scratch by omarchy-gtk-apply for GTK 4: {theme_name} ({tk['mode']}, radius {R}px) */\n:root {{\n{chr(10).join(vars_lines)}\n}}\n\n"
-    return header + _render_css_dir("gtk4", ctx) + "\n"
+    return header + _render_css_dir("gtk4", ctx) + "\n" + _motion_css(tk)
 
 
 def generate_libreoffice_css(state: dict) -> str:
@@ -627,4 +634,5 @@ def generate_gtk3_css(state: dict) -> str:
                 "menu_arrow_size": m["menu_arrow_size"],
             },
         )
+        + _motion_css(tk)
     )

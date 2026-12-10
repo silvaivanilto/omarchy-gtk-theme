@@ -47,6 +47,28 @@ GTK3_MARKERS = (
 )
 
 
+# Parse CSS on stdin with the given GTK version in a subprocess (GTK 3 and 4 cannot share a process).
+PARSE_CHECK = """
+import sys
+try:
+    import gi
+    gi.require_version("Gtk", sys.argv[1])
+    from gi.repository import Gtk
+except Exception:
+    sys.exit(77)
+errors = []
+p = Gtk.CssProvider()
+p.connect("parsing-error", lambda _p, sec, err: errors.append(err.message))
+data = sys.stdin.read()
+if sys.argv[1] == "3.0":
+    p.load_from_data(data.encode())
+else:
+    p.load_from_string(data)
+print(errors)
+sys.exit(1 if errors else 0)
+"""
+
+
 def theme_env(theme_dir: Path, rounding: int, reduce_motion: bool = False) -> mock._patch_dict:
     """Pin the token sources to a fixture theme for the duration of a `with` block."""
     env = {"OMARCHY_GTK_THEME_DIR": str(theme_dir), "OMARCHY_GTK_ROUNDING": str(rounding)}
@@ -248,7 +270,7 @@ class ApplyTests(unittest.TestCase):
     def test_syncs_font_icons_and_color_scheme_to_settings_ini(self) -> None:
         theme_dir = FIXTURES_DIR / "tokyo-night"
         with tempfile.TemporaryDirectory() as tmp, theme_env(theme_dir, 0), mock.patch.dict(
-            os.environ, {"OMARCHY_GTK_ICON_THEME": "Adwaita", "OMARCHY_GTK_FONT_FAMILY": "Test Mono"}
+            os.environ, {"OMARCHY_GTK_ICON_THEME": "Papirus", "OMARCHY_GTK_FONT_FAMILY": "Test Mono"}
         ):
             gtk4_dir = Path(tmp) / "gtk-4.0"
             gtk4_dir.mkdir()
@@ -256,7 +278,7 @@ class ApplyTests(unittest.TestCase):
             mod.apply_state(mod.resolve_state(), gtk4_dir, Path(tmp) / "gtk-3.0", "test", quiet=True)
             ini = (gtk4_dir / "settings.ini").read_text()
             self.assertIn("gtk-font-name=Test Mono 9", ini)
-            self.assertIn("gtk-icon-theme-name=Adwaita", ini)
+            self.assertIn("gtk-icon-theme-name=Papirus", ini)
             self.assertIn("gtk-application-prefer-dark-theme=1", ini)
             self.assertIn("gtk-decoration-layout=:", ini)
             mod.sync_gtk_settings_ini(gtk4_dir, None)
@@ -266,44 +288,44 @@ class ApplyTests(unittest.TestCase):
             mod.sync_gtk_settings_ini(gtk4_dir, {"gtk-font-name": "Test Mono 9", "gtk-icon-theme-name": "Adwaita", "gtk-application-prefer-dark-theme": "1"})
             self.assertIn("gtk-font-name=Test Mono 9", (gtk4_dir / "settings.ini").read_text())
 
-    def test_sync_symbolic_folder_icons_for_yaru_theme(self) -> None:
-        if not Path("/usr/share/icons/Yaru-blue-dark/index.theme").is_file():
-            self.skipTest("Yaru-blue-dark not installed")
-        theme_dir = FIXTURES_DIR / "tokyo-night"
-        with tempfile.TemporaryDirectory() as tmp, theme_env(theme_dir, 0), mock.patch.dict(
-            os.environ, {"OMARCHY_GTK_ICON_THEME": "Yaru-blue-dark"}
-        ):
-            data_home = Path(tmp)
-            st = mod.resolve_state()
-            self.assertTrue(mod.sync_symbolic_folder_icons(st, data_home, uninstall=False))
-            for sub in ("16x16/places", "24x24/places", "48x48/places"):
-                self.assertTrue((data_home / "icons/Yaru-blue-dark" / sub / "folder.svg").is_file(), sub)
-                self.assertTrue((data_home / "icons/Yaru-blue-dark" / sub / "user-home-symbolic.svg").is_file(), sub)
-                self.assertTrue((data_home / "icons/Yaru-blue-dark" / sub / "inode-directory.svg").is_file(), sub)
-                self.assertTrue((data_home / "icons/Yaru-blue-dark" / sub / "folder-open.svg").is_file(), sub)
-            self.assertTrue(mod.sync_symbolic_folder_icons(st, data_home, uninstall=True))
-            self.assertFalse((data_home / "icons/Yaru-blue-dark").exists())
-
-    def test_desktop_settings_matches_icon_theme_to_mode(self) -> None:
-        if not Path("/usr/share/icons/Yaru-blue-dark/index.theme").is_file():
-            self.skipTest("Yaru-blue-dark not installed")
-        dark_st = {
-            "iconTheme": "Yaru-blue",
-            "tokens": {"mode": "dark", "font": {"resolvedFamily": "monospace", "body": 12}},
-        }
-        light_st = {
-            "iconTheme": "Yaru-blue-dark",
-            "tokens": {"mode": "light", "font": {"resolvedFamily": "monospace", "body": 12}},
-        }
+    def test_desktop_settings_uses_only_papirus_variants(self) -> None:
+        if not Path("/usr/share/icons/Papirus-Dark/index.theme").is_file():
+            self.skipTest("Papirus-Dark not installed")
+        base = {"tokens": {"font": {"resolvedFamily": "monospace", "body": 12}}}
+        dark = {**base, "tokens": {**base["tokens"], "mode": "dark"}}
+        light = {**base, "tokens": {**base["tokens"], "mode": "light"}}
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("OMARCHY_GTK_ICON_THEME", None)
-            self.assertEqual(mod.desktop_settings(dark_st)["gtk-icon-theme-name"], "Yaru-blue-dark")
-            self.assertEqual(mod.desktop_settings(light_st)["gtk-icon-theme-name"], "Yaru-blue")
-            if Path("/usr/share/icons/Papirus-Dark/index.theme").is_file():
-                missing_dark = {**dark_st, "iconTheme": "NonExistent-Icon-Theme"}
-                missing_light = {**light_st, "iconTheme": "NonExistent-Icon-Theme"}
-                self.assertEqual(mod.desktop_settings(missing_dark)["gtk-icon-theme-name"], "Papirus-Dark")
-                self.assertEqual(mod.desktop_settings(missing_light)["gtk-icon-theme-name"], "Papirus-Light")
+            os.environ.pop("OMARCHY_UI_ICON_THEME", None)
+            for icon in ("Papirus", "Adwaita", "Yaru-blue-dark", "NonExistent-Icon-Theme", None):
+                self.assertEqual(mod.desktop_settings({**dark, "iconTheme": icon})["gtk-icon-theme-name"], "Papirus-Dark", icon)
+                self.assertEqual(mod.desktop_settings({**light, "iconTheme": icon})["gtk-icon-theme-name"], "Papirus-Light", icon)
+
+    def test_icon_overlay_comes_only_from_papirus(self) -> None:
+        if not Path("/usr/share/icons/Papirus-Dark/index.theme").is_file():
+            self.skipTest("Papirus-Dark not installed")
+        with tempfile.TemporaryDirectory() as tmp, theme_env(FIXTURES_DIR / "nord", 0), mock.patch.dict(
+            os.environ, {"OMARCHY_GTK_ICON_THEME": "Papirus-Dark"}
+        ):
+            data_home = Path(tmp)
+            # A legacy Adwaita overlay left by older versions must be removed.
+            legacy = data_home / "icons/Adwaita/16x16/places/folder.svg"
+            legacy.parent.mkdir(parents=True)
+            legacy.write_text("<svg/>")
+            st = mod.resolve_state()
+            self.assertTrue(mod.sync_symbolic_folder_icons(st, data_home, uninstall=False))
+            icons_root = data_home / "icons"
+            self.assertEqual(sorted(d.name for d in icons_root.iterdir() if d.is_dir()), ["Papirus-Dark"])
+            for f in (icons_root / "Papirus-Dark").rglob("*"):
+                if f.is_symlink():
+                    target = os.readlink(f)
+                    if target.startswith("/"):
+                        self.assertTrue(target.startswith("/usr/share/icons/Papirus"), f"{f}: {target}")
+            for svg in (icons_root / "Papirus-Dark").rglob("*.svg"):
+                if not svg.is_symlink():
+                    self.assertNotIn("Adwaita", svg.read_text(errors="replace"), svg)
+            devices = icons_root / "Papirus-Dark/16x16/devices"
+            self.assertEqual((devices / "media-optical-cd.svg").read_text(), (devices / "media-optical.svg").read_text())
 
     def test_papirus_theme_mode_and_folder_color_sync(self) -> None:
         if not Path("/usr/share/icons/Papirus-Dark/index.theme").is_file():
@@ -840,7 +862,7 @@ class ApplyTests(unittest.TestCase):
 
     def test_watch_event_filter_and_icon_stamp_fast_path(self) -> None:
         self.assertTrue(mod._event_relevant("config_omarchy", "shell.toml"))
-        self.assertTrue(mod._event_relevant("config_omarchy", "icons.theme"))
+        self.assertFalse(mod._event_relevant("config_omarchy", "icons.theme"))  # icon pack is fixed to Papirus
         self.assertFalse(mod._event_relevant("config_omarchy", "language"))
         self.assertFalse(mod._event_relevant("config_omarchy", "random-notes.txt"))
         self.assertTrue(mod._event_relevant("hypr", "looknfeel.conf"))
@@ -935,6 +957,128 @@ class ApplyTests(unittest.TestCase):
                 for name in ("popups", "tooltip", "menu"):
                     for key, value in tokens["surfaces"][name].items():
                         self.assertEqual(value, ref["surfaces"][name][key], f"{ctx} surfaces.{name}.{key}")
+
+    def test_hook_runs_through_omarchy_symlink(self) -> None:
+        """Omarchy runs hooks as `bash <symlink>`; the hook must still find bin/omarchy-gtk-apply."""
+        with tempfile.TemporaryDirectory() as tmp:
+            hooks = Path(tmp) / "hooks/theme-set.d"
+            hooks.mkdir(parents=True)
+            link = hooks / "omarchy-gtk-hook"
+            link.symlink_to(ROOT / "bin/omarchy-gtk-hook")
+            env = {
+                **os.environ,
+                "OMARCHY_GTK_THEME_DIR": str(FIXTURES_DIR / "tokyo-night"),
+                "OMARCHY_GTK_ROUNDING": "0",
+                "OMARCHY_GTK_SYNC_SETTINGS": "0",
+                "XDG_CONFIG_HOME": str(Path(tmp) / "config"),
+                "XDG_DATA_HOME": str(Path(tmp) / "data"),
+            }
+            res = subprocess.run(["bash", str(link)], cwd=tmp, env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertTrue((Path(tmp) / "config/gtk-4.0/omarchy.css").is_file())
+
+    def test_icon_pack_is_always_papirus(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            theme_dir = Path(tmp) / "theme"
+            shutil.copytree(FIXTURES_DIR / "tokyo-night", theme_dir)
+            (theme_dir / "icons.theme").write_text("Yaru-blue\n")
+            with mock.patch.dict(os.environ, {"OMARCHY_GTK_THEME_DIR": str(theme_dir)}):
+                os.environ.pop("OMARCHY_GTK_ICON_THEME", None)
+                os.environ.pop("OMARCHY_UI_ICON_THEME", None)
+                self.assertEqual(mod.resolve_icon_theme(theme_dir), "Papirus")
+            with mock.patch.dict(os.environ, {"OMARCHY_GTK_ICON_THEME": "Adwaita"}), mock.patch("sys.stderr"):
+                self.assertEqual(mod.resolve_icon_theme(theme_dir), "Papirus")
+            with mock.patch.dict(os.environ, {"OMARCHY_GTK_ICON_THEME": "Papirus-Light"}):
+                self.assertEqual(mod.resolve_icon_theme(theme_dir), "Papirus-Light")
+
+    def test_installed_user_icon_theme_is_never_touched(self) -> None:
+        """A real icon theme in ~/.local/share/icons (it has index.theme) must survive sync and uninstall."""
+        if not Path("/usr/share/icons/Papirus-Dark/index.theme").is_file():
+            self.skipTest("Papirus-Dark not installed")
+        with tempfile.TemporaryDirectory() as tmp, theme_env(FIXTURES_DIR / "nord", 0), mock.patch.dict(
+            os.environ, {"OMARCHY_GTK_ICON_THEME": "Papirus-Dark"}
+        ):
+            data_home = Path(tmp)
+            user_themes = {}
+            for name in ("Papirus-Dark", "Papirus-Light", "Some-Other-Theme"):
+                tdir = data_home / "icons" / name
+                for rel in ("48x48/places/folder.svg", "16x16/places/folder-blue.svg", "48x48/devices/drive-harddisk.svg"):
+                    (tdir / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (tdir / rel).write_text(f"<svg>{name}</svg>")
+                (tdir / "index.theme").write_text(f"[Icon Theme]\nName={name}\n")
+                user_themes[name] = sorted(str(f.relative_to(tdir)) for f in tdir.rglob("*") if f.is_file())
+            st = mod.resolve_state()
+            with mock.patch("sys.stderr"):
+                mod.sync_symbolic_folder_icons(st, data_home, uninstall=False)
+                mod.sync_symbolic_folder_icons(st, data_home, uninstall=True)
+            for name, files in user_themes.items():
+                tdir = data_home / "icons" / name
+                self.assertEqual(sorted(str(f.relative_to(tdir)) for f in tdir.rglob("*") if f.is_file()), files, name)
+                self.assertEqual((tdir / "48x48/places/folder.svg").read_text(), f"<svg>{name}</svg>")
+
+    def test_symlinked_dotfiles_are_kept(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, theme_env(FIXTURES_DIR / "tokyo-night", 0), mock.patch.dict(
+            os.environ, {"OMARCHY_GTK_ICON_THEME": "Papirus"}
+        ):
+            dotfiles = Path(tmp) / "dotfiles"
+            dotfiles.mkdir()
+            (dotfiles / "gtk.css").write_text("label { color: red; }\n")
+            (dotfiles / "settings.ini").write_text("[Settings]\ngtk-decoration-layout=:\n")
+            gtk4_dir = Path(tmp) / "gtk-4.0"
+            gtk4_dir.mkdir()
+            (gtk4_dir / "gtk.css").symlink_to(dotfiles / "gtk.css")
+            (gtk4_dir / "settings.ini").symlink_to(dotfiles / "settings.ini")
+            mod.apply_state(mod.resolve_state(), gtk4_dir, Path(tmp) / "gtk-3.0", "test", quiet=True)
+            self.assertTrue((gtk4_dir / "gtk.css").is_symlink())
+            self.assertTrue((gtk4_dir / "settings.ini").is_symlink())
+            self.assertIn('@import url("omarchy.css");', (dotfiles / "gtk.css").read_text())
+            self.assertIn("label { color: red; }", (dotfiles / "gtk.css").read_text())
+            self.assertIn("gtk-icon-theme-name=Papirus", (dotfiles / "settings.ini").read_text())
+            mod.update_import_block(gtk4_dir / "gtk.css", "", uninstall=True)
+            mod.sync_gtk_settings_ini(gtk4_dir, None)
+            self.assertTrue((gtk4_dir / "gtk.css").is_symlink())
+            self.assertEqual((dotfiles / "gtk.css").read_text(), "label { color: red; }\n")
+            self.assertEqual((dotfiles / "settings.ini").read_text().strip(), "[Settings]\ngtk-decoration-layout=:")
+            # A link into a read-only store (home-manager) falls back to a regular file instead of crashing.
+            store = Path(tmp) / "store"
+            store.mkdir()
+            (store / "gtk.css").write_text("old\n")
+            os.chmod(store, 0o555)
+            try:
+                ro_link = Path(tmp) / "ro-gtk.css"
+                ro_link.symlink_to(store / "gtk.css")
+                with mock.patch("sys.stderr"):
+                    self.assertTrue(mod.write_if_changed(ro_link, "new\n", follow_symlinks=True))
+                self.assertFalse(ro_link.is_symlink())
+                self.assertEqual(ro_link.read_text(), "new\n")
+                self.assertEqual((store / "gtk.css").read_text(), "old\n")
+            finally:
+                os.chmod(store, 0o755)
+            loop = Path(tmp) / "loop.css"
+            loop.symlink_to(loop)
+            self.assertTrue(mod.write_if_changed(loop, "x", follow_symlinks=True))
+            self.assertFalse(loop.is_symlink())
+
+    def test_reduced_motion_disables_transitions_in_desktop_css(self) -> None:
+        theme_dir = FIXTURES_DIR / "tokyo-night"
+        with theme_env(theme_dir, 0, reduce_motion=True):
+            st = mod.resolve_state()
+            css4, css3 = mod.generate_gtk4_css(st), mod.generate_gtk3_css(st)
+        with theme_env(theme_dir, 0):
+            st = mod.resolve_state()
+            plain4, plain3 = mod.generate_gtk4_css(st), mod.generate_gtk3_css(st)
+        for css in (css4, css3):
+            self.assertTrue(css.rstrip().endswith("* { transition: none; animation: none; }"))
+        for css in (plain4, plain3):
+            self.assertNotIn("transition: none; animation: none;", css)
+        for version, css in (("3.0", css3), ("4.0", css4)):
+            res = subprocess.run(
+                [sys.executable, "-c", PARSE_CHECK, version],
+                input=css, capture_output=True, text=True, timeout=60,
+            )
+            if res.returncode == 77:
+                continue
+            self.assertEqual(res.returncode, 0, f"GTK {version}: {res.stdout}{res.stderr}")
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -20,16 +21,44 @@ from omarchy_gtk.css import (
     generate_libreoffice_css,
     generate_xdg_portal_css,
 )
-from omarchy_gtk.icons import DEFAULT_ICON_THEME, icon_theme_installed, sync_symbolic_folder_icons
+from omarchy_gtk.icons import DEFAULT_ICON_THEME, PAPIRUS_THEMES, icon_theme_installed, sync_symbolic_folder_icons
 from omarchy_gtk.tokens import _env_opt, _round_half_up, _xdg_dir
 
 MARK_BEGIN = "/* omarchy-gtk-theme begin */"
 MARK_END = "/* omarchy-gtk-theme end */"
+_WARNED_MISSING: list[str] = []
 SETTINGS_KEYS = ("gtk-font-name", "gtk-icon-theme-name", "gtk-application-prefer-dark-theme")
 
 
-def write_if_changed(path: Path, content: str) -> bool:
-    """Atomically write `content` to `path` only if it differs from the current file."""
+def _symlink_target(path: Path) -> Path | None:
+    """Final target of a user-managed symlink (e.g. a dotfiles repo), if it can be written in place."""
+    if not path.is_symlink():
+        return None
+    try:
+        target = path.resolve()
+    except (OSError, RuntimeError):  # symlink loop
+        return None
+    if not target.parent.is_dir() or target.is_dir():
+        return None
+    # The atomic write needs a temp file next to the target; a read-only store (e.g. home-manager's
+    # /nix/store) cannot be updated in place, so fall back to replacing the link.
+    if not os.access(target.parent, os.W_OK) or (target.exists() and not os.access(target, os.W_OK)):
+        print(f"omarchy-gtk-apply: {target} is read-only; replacing the link {path} with a regular file.", file=sys.stderr)
+        return None
+    return target
+
+
+def write_if_changed(path: Path, content: str, follow_symlinks: bool = False) -> bool:
+    """Atomically write `content` to `path` only if it differs from the current file.
+
+    By default a symlink at `path` is replaced by a regular file (generated icons may be links
+    into read-only system themes). With `follow_symlinks`, a link to a user file (dotfiles managed
+    with stow and similar) is kept and its target is updated instead.
+    """
+    if follow_symlinks:
+        target = _symlink_target(path)
+        if target is not None:
+            path = target
     if path.is_symlink():
         path.unlink()
     elif path.is_file():
@@ -70,13 +99,17 @@ def update_import_block(gtk_css: Path, import_line: str, uninstall: bool) -> Non
     cleaned = pattern.sub("\n", text).strip()
     if uninstall:
         if cleaned:
-            write_if_changed(gtk_css, cleaned + "\n")
+            write_if_changed(gtk_css, cleaned + "\n", follow_symlinks=True)
+        elif gtk_css.is_symlink():
+            # Keep a dotfiles link in place; only empty the file it points to.
+            if gtk_css.exists():
+                write_if_changed(gtk_css, "", follow_symlinks=True)
         elif gtk_css.is_file():
             gtk_css.unlink()
         return
     block = f"{MARK_BEGIN}\n{import_line}\n{MARK_END}"
     out = f"{block}\n\n{cleaned}\n" if cleaned else f"{block}\n"
-    write_if_changed(gtk_css, out)
+    write_if_changed(gtk_css, out, follow_symlinks=True)
 
 
 def _systemctl_user(*args: str, timeout: float = 5.0) -> int:
@@ -106,22 +139,16 @@ def desktop_settings(state: dict) -> dict[str, str]:
     is_dark = tk["mode"] != "light"
     family = tk["font"].get("resolvedFamily") or "monospace"
     points = max(1, _round_half_up(float(tk["font"].get("body", 12)) * 0.75))
+    # Papirus only: follow the theme's mode unless one Papirus variant is pinned explicitly.
     icons = state.get("iconTheme") or DEFAULT_ICON_THEME
-    if not _env_opt("ICON_THEME"):
-        if icons in ("Papirus", "Papirus-Dark", "Papirus-Light"):
-            cand = "Papirus-Dark" if is_dark else "Papirus-Light"
-            icons = cand if icon_theme_installed(cand) else "Papirus"
-        elif is_dark and not icons.endswith("-dark") and icon_theme_installed(f"{icons}-dark"):
-            icons = f"{icons}-dark"
-        elif not is_dark and icons.endswith("-dark") and icon_theme_installed(icons[:-5]):
-            icons = icons[:-5]
-    if not icon_theme_installed(icons):
-        for fallback in ("Papirus-Dark" if is_dark else "Papirus-Light", "Papirus", "Adwaita"):
-            if icon_theme_installed(fallback):
-                icons = fallback
-                break
-        else:
-            icons = "Adwaita"
+    if icons not in PAPIRUS_THEMES:
+        icons = DEFAULT_ICON_THEME
+    if icons == DEFAULT_ICON_THEME or not _env_opt("ICON_THEME"):
+        variant = "Papirus-Dark" if is_dark else "Papirus-Light"
+        icons = variant if icon_theme_installed(variant) else DEFAULT_ICON_THEME
+    if not icon_theme_installed(icons) and not _WARNED_MISSING:
+        _WARNED_MISSING.append(icons)
+        print(f"omarchy-gtk-apply: {icons} icons not installed (sudo pacman -S papirus-icon-theme).", file=sys.stderr)
     return {
         "gtk-font-name": f"{family} {points}",
         "gtk-icon-theme-name": icons,
@@ -149,14 +176,14 @@ def sync_gtk_settings_ini(config_dir: Path, values: dict[str, str] | None) -> bo
             parser.remove_option("Settings", key)
         else:
             parser.set("Settings", key, values[key])
-    if values is None and not parser.options("Settings"):
+    if values is None and not parser.options("Settings") and not path.is_symlink():
         if path.is_file():
             path.unlink()
             return True
         return False
     buf = io.StringIO()
     parser.write(buf, space_around_delimiters=False)
-    return write_if_changed(path, buf.getvalue())
+    return write_if_changed(path, buf.getvalue(), follow_symlinks=True)
 
 
 def sync_gsettings(values: dict[str, str]) -> None:
@@ -168,11 +195,21 @@ def sync_gsettings(values: dict[str, str]) -> None:
         "icon-theme": values["gtk-icon-theme-name"],
         "color-scheme": "prefer-dark" if values["gtk-application-prefer-dark-theme"] == "1" else "prefer-light",
     }
+    # A stuck D-Bus must not hang the theme-set hook or the watcher.
     for key, value in wanted.items():
-        cur = subprocess.run(["gsettings", "get", "org.gnome.desktop.interface", key], capture_output=True, text=True, check=False)
-        if cur.returncode == 0 and cur.stdout.strip().strip("'") == value:
-            continue
-        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", key, value], capture_output=True, check=False)
+        try:
+            cur = subprocess.run(
+                ["gsettings", "get", "org.gnome.desktop.interface", key],
+                capture_output=True, text=True, check=False, timeout=3,
+            )
+            if cur.returncode == 0 and cur.stdout.strip().strip("'") == value:
+                continue
+            subprocess.run(
+                ["gsettings", "set", "org.gnome.desktop.interface", key, value],
+                capture_output=True, check=False, timeout=3,
+            )
+        except subprocess.TimeoutExpired:
+            return
 
 
 @contextlib.contextmanager

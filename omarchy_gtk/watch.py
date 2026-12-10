@@ -8,8 +8,8 @@ from pathlib import Path
 from omarchy_gtk.desktop import apply_state
 from omarchy_gtk.tokens import _env_opt, _hypr_socket_path, _xdg_dir, resolve_state
 
-_RELEVANT_CONFIG_OMARCHY = {"shell.toml", "icons.theme"}
-_RELEVANT_THEME_FILES = {"colors.toml", "shell.toml", "icons.theme"}
+_RELEVANT_CONFIG_OMARCHY = {"shell.toml"}
+_RELEVANT_THEME_FILES = {"colors.toml", "shell.toml"}
 _RELEVANT_CURRENT_ENTRIES = {"theme", "theme.name"}
 
 
