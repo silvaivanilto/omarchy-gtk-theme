@@ -23,7 +23,7 @@ scale > trough { min-height: {{slider_track}}px; min-width: {{slider_track}}px; 
 scale > trough > highlight { background: var(--om-fg); border-radius: {{slider_track_half}}px; border: none; margin: 0; min-height: {{slider_track}}px; }
 scale.vertical > trough, scale.vertical > trough > highlight { min-width: {{slider_track}}px; min-height: 0; }
 scale > trough > fill { background: transparent; }
-scale > trough > slider { min-width: {{slider_knob_inner}}px; min-height: {{slider_knob_inner}}px; margin: -{{slider_knob_margin}}px; border-radius: 50%; background: var(--om-fg); border: {{ring}}px solid var(--om-bg); border-image: none; }
+scale > trough > slider { min-width: {{slider_knob_inner}}px; min-height: {{slider_knob_inner}}px; margin: -{{slider_knob_margin}}px; border-radius: 50%; background: var(--om-fg); background-clip: padding-box; border: {{ring}}px solid var(--om-bg); border-image: none; }
 scale:disabled > trough > highlight, scale:disabled > trough > slider { background: var(--om-faint); }
 scale > marks > mark > indicator { background: var(--om-bg); min-width: {{mark_w}}px; min-height: {{mark_h}}px; }
 scale.vertical > marks > mark > indicator { min-width: {{mark_h}}px; min-height: {{mark_w}}px; }

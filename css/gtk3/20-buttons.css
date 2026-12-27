@@ -16,7 +16,7 @@ button.flat:disabled, button.link:disabled, toolbar button:disabled, .toolbar bu
 dialog headerbar button.text-button:not(.suggested-action):not(.destructive-action):disabled { background-color: transparent; color: {{faint}}; border-color: {{track}}; }
 button:checked:disabled, togglebutton:checked:disabled { background-image: none; background-color: {{normal_fill}}; color: {{faint}}; border-color: {{track}}; }
 button:backdrop, .inline-toolbar toolbutton > button:backdrop { background-image: none; }
-button.destructive-action { background-image: none; background-color: transparent; color: {{urgent}}; border-style: solid; border-color: {{urgent_border}}; border-image: none; }
+button.destructive-action { background-image: none; background-color: transparent; color: {{urgent}}; border-style: solid; border-width: {{destructive_bw}}; border-color: {{urgent_border}}; border-image: none; }
 button.destructive-action:hover, button.destructive-action:focus, button.destructive-action:active { background-color: {{urgent_fill}}; border-color: {{urgent}}; }
 button.destructive-action:disabled { background-color: transparent; color: {{faint}}; border-color: {{track}}; }
 button.circular, button.pill, menubutton.circular > button, menubutton.pill > button, menubutton.suggested-action, menubutton.opaque, menubutton.card > button { border-radius: {{R}}px; }

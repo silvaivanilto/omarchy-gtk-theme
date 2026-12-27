@@ -80,7 +80,7 @@ Complementa [omarchy-gtk-theme.md](omarchy-gtk-theme.md) (regras gerais de GTK 3
 cd omarchy-gtk-theme
 python3 tests/test_apply_parity.py        # paridade + zero erros de parse GTK 3
 gjs -m tests/test_theme.mjs
-bin/omarchy-gtk-apply --install-hooks     # regra do usuário: sempre ao final
+~/.local/bin/omarchy-gtk-apply --install-hooks  # regra do usuário: sempre ao final, após atualizar a cópia instalada (README)
 ```
 
 (`npm test` pode falhar por causa do shim do mise.)

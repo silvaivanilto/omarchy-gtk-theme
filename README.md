@@ -47,14 +47,14 @@ omarchy pkg add python python-gobject python-cairo papirus-icon-theme \
 | `xdg-desktop-portal-gtk` | File chooser themed by `omarchy-xdg-portal.css`                                   |
 | `rsync`                  | Installing / updating the user copy below                                             |
 
-Then install a fixed copy (independent of your git checkout) and enable the hooks and the watcher:
+Then install a fixed copy (independent of your git checkout) and enable the watcher. It already follows theme, font, rounding and monitor changes; use `--install-hooks` instead if you prefer no background service (one of them is enough):
 
 ```bash
 DEST=~/.local/share/omarchy-gtk-theme
 mkdir -p "$DEST" ~/.local/bin
 rsync -a --delete --exclude '__pycache__' {bin,omarchy_gtk,css,src,resources,LICENSE,README.md} "$DEST/"
 ln -sfn "$DEST/bin/omarchy-gtk-apply" ~/.local/bin/omarchy-gtk-apply
-omarchy-gtk-apply --install-hooks --enable-watch
+omarchy-gtk-apply --enable-watch
 ```
 
 Run the `rsync` line again (and `systemctl --user restart omarchy-gtk-watch.service`) after pulling updates. `omarchy-gtk-apply --uninstall` removes the CSS, hooks, watcher and generated icons; delete `$DEST` and the `~/.local/bin` link by hand.
@@ -80,7 +80,10 @@ sudo dnf install gjs gtk4-devel libadwaita-devel
 
 ```bash
 npm start              # or: gjs -m src/main.js
+bin/omarchy-gtk-apply --install-launcher   # add "GTK Showcase" to the app launcher
 ```
+
+The launcher icon is drawn by Omarchy in the theme's colors and follows the icon set in use (Papercraft, Arcade or Original). `--uninstall` removes it.
 
 ### Desktop GTK 3 / GTK 4 theme
 
@@ -101,8 +104,9 @@ Each run also syncs, from the active Omarchy theme:
 | Font          | fontconfig `monospace` and the token font size   | CSS, `gtk-font-name`, GNOME `font-name`                                    |
 | Icon theme    | Papirus only (`Papirus-Dark` / `Papirus-Light` by mode); Omarchy `icons.theme` is ignored | `gtk-icon-theme-name`, GNOME `icon-theme`, `-gtk-icon-style: symbolic` + Papirus symbolic drives/folders (no Adwaita sources) |
 | Light / dark  | `mode` in `colors.toml`                          | `gtk-application-prefer-dark-theme`, GNOME `color-scheme`                  |
+| Font rendering | Hyprland monitor scales                      | While any monitor uses a fractional scale: GNOME `font-antialiasing` `grayscale` (LCD subpixels turn into colored fringes when resampled) and `font-rendering` `manual` (GTK 4's `automatic` cuts off the top of some letters); your own values otherwise |
 
-Use `--no-settings` to skip the `settings.ini` and GNOME settings. `--uninstall` removes the keys it wrote from `settings.ini`. `OMARCHY_GTK_ICON_THEME` can only pin a Papirus variant (`Papirus`, `Papirus-Dark`, `Papirus-Light`). Requires `papirus-icon-theme`. Icon overrides are written only to overlay folders in `~/.local/share/icons`; an icon theme installed there (one with `index.theme`) is never modified. `gtk.css` and `settings.ini` that are symlinks (dotfiles) are updated in place and stay symlinks.
+Use `--no-settings` to skip the `settings.ini` and GNOME settings; together with `--install-hooks` or `--enable-watch` the choice is remembered. Only the synced lines of `settings.ini` are edited. The values found before the first run are kept in `~/.config/omarchy-gtk-theme/state.json` and put back by `--uninstall` (installations older than this backup only have the keys removed from `settings.ini`). `OMARCHY_GTK_ICON_THEME` can only pin a Papirus variant (`Papirus`, `Papirus-Dark`, `Papirus-Light`). Requires `papirus-icon-theme`. Icon overrides are written only to overlay folders in `~/.local/share/icons`; an icon theme installed there (one with `index.theme`) is never modified. `gtk.css` and `settings.ini` that are symlinks (dotfiles) are updated in place and stay symlinks.
 
 ### Standalone CSS in your own application
 
@@ -171,12 +175,12 @@ npm test                # parity tests (Python) and theme tests (GJS)
 npm run format          # format with Prettier
 npm run format:check    # verify formatting
 bin/omarchy-gtk-apply --sync-baseline                  # regenerate src/style.css
-bin/omarchy-gtk-snap [--rounding 8] out.png lists      # headless PNG snapshot via gtk4-broadwayd
+bin/omarchy-gtk-snap [--rounding 8] [--scale 1.25] out.png lists  # headless PNG snapshot via gtk4-broadwayd
 ```
 
 Modular CSS templates live under `css/` (`gtk4/`, `gtk3/`, `apps/`), shared by the `omarchy_gtk/` Python package (`tokens.py`, `css.py`, `icons.py`, `desktop.py`, `watch.py`, `cli.py`, invoked by `bin/omarchy-gtk-apply`) and `src/theme.js`. Test fixtures (themes and reference token snapshots) live in `tests/fixtures/`.
 
-The showcase uses ES modules; each page lives in `src/pages/` and shared helpers in `src/components/`.
+The showcase uses ES modules; each page lives in `src/pages/` and shared helpers in `src/components/`; `src/theme/colors.js` holds the color math used by `src/theme.js`.
 
 ## Resources
 

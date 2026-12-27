@@ -1,0 +1,27 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 15
+    steps:
+      - name: Install dependencies
+        run: |
+          pacman -Syu --noconfirm git python python-gobject python-cairo \
+            papirus-icon-theme gtk3 gtk4 libadwaita gjs glib2 fontconfig \
+            ttf-dejavu librsvg xorg-server-xvfb dbus
+      - uses: actions/checkout@v4
+      - name: Python tests
+        run: xvfb-run -a dbus-run-session python3 tests/test_apply_parity.py
+      - name: GJS tests
+        env:
+          GSK_RENDERER: cairo
+        run: xvfb-run -a dbus-run-session gjs -m tests/test_theme.mjs

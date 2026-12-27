@@ -3,8 +3,11 @@ import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import GLib from 'gi://GLib';
 
+import {BlockArt} from '../components/BlockArt.js';
 import {createPageScaffold} from '../components/PageHelpers.js';
 import {recolorSvgTexture, themeController} from '../theme.js';
+
+const SVG_ICON_SIZE = 24;
 
 const LOGO_ART = `
                  ▄▄▄
@@ -46,19 +49,14 @@ export const WelcomePage = GObject.registerClass(
                 mainBoxProps: {halign: Gtk.Align.FILL},
             });
 
-            this._logoLabel = new Gtk.Label({
-                use_markup: true,
+            this._logo = new BlockArt(LOGO_ART, {
                 halign: Gtk.Align.CENTER,
-                css_classes: ['caption', 'monospace'],
             });
-            const logoScroller = new Gtk.ScrolledWindow({
-                child: this._logoLabel,
-                hscrollbar_policy: Gtk.PolicyType.AUTOMATIC,
-                vscrollbar_policy: Gtk.PolicyType.NEVER,
-                propagate_natural_height: true,
-                hexpand: true,
-            });
-            mainBox.append(logoScroller);
+            this._logo.update_property(
+                [Gtk.AccessibleProperty.LABEL],
+                ['Omarchy']
+            );
+            mainBox.append(this._logo);
 
             this._titleLabel = new Gtk.Label({
                 label: 'Omarchy GTK Theme Showcase',
@@ -240,20 +238,39 @@ export const WelcomePage = GObject.registerClass(
             this._resourcesGroup.margin_top = sp.rowPaddingX;
             this._creditsLabel.margin_top = sp.rowPaddingX;
 
-            const escapedArt = GLib.markup_escape_text(LOGO_ART, -1);
-            this._logoLabel.set_markup(
-                `<span foreground="${state.successHex}">${escapedArt}</span>`
-            );
+            this._logo.setColor(state.successHex);
             this._activeThemeRow.set_subtitle(
                 `${state.themeName} (${state.mode}, ${state.fontFamily}, radius ${state.radius}px, source: ${state.source}, rev ${state.revision ?? 0})`
             );
+            this._syncSvgIcons();
+        }
+
+        _syncSvgIcons() {
+            const scale = this._surface?.get_scale() || 1;
             for (const item of this._svgIcons) {
                 const paintable = recolorSvgTexture(
                     item.path,
-                    state.foregroundHex
+                    themeController.state.foregroundHex,
+                    SVG_ICON_SIZE * scale
                 );
                 if (paintable) item.image.set_from_paintable(paintable);
             }
+        }
+
+        // Fractional scales are only known once there is a surface, and change across monitors.
+        vfunc_realize() {
+            super.vfunc_realize();
+            this._surface = this.get_native().get_surface();
+            this._scaleId = this._surface.connect('notify::scale', () =>
+                this._syncSvgIcons()
+            );
+            this._syncSvgIcons();
+        }
+
+        vfunc_unrealize() {
+            this._surface?.disconnect(this._scaleId);
+            this._surface = null;
+            super.vfunc_unrealize();
         }
 
         _openUri(uri) {
@@ -274,7 +291,7 @@ export const WelcomePage = GObject.registerClass(
             ]);
 
             const image = new Gtk.Image({
-                pixel_size: 24,
+                pixel_size: SVG_ICON_SIZE,
             });
             this._svgIcons.push({image, path: iconPath});
             return image;

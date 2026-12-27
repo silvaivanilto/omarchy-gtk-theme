@@ -168,7 +168,7 @@ def watch_loop(gtk4_dir: Path, gtk3_dir: Path, quiet: bool) -> int:
                             close_hypr_socket()
                             schedule_hypr_reconnect()
                         return
-                    if line_bytes.startswith("configreloaded>>"):
+                    if line_bytes.startswith(("configreloaded>>", "monitoraddedv2>>", "monitorremovedv2>>")):
                         schedule_reload(False)
                     read_next()
 

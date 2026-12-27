@@ -39,7 +39,7 @@ dialog.alert .message-area .heading, window.messagedialog .title { font-size: {{
 dialog.alert .response-area > button, window.messagedialog .dialog-action-area > button { border-radius: {{R}}px; font-size: {{f_body}}px; }
 dialog.alert .response-area > button.suggested { background: var(--om-accent); color: var(--om-accent-fg); font-weight: bold; border-color: transparent; }
 dialog.alert .response-area > button.suggested:hover, dialog.alert .response-area > button.suggested:focus-visible { background: var(--om-accent-hover); color: var(--om-accent-fg); border-color: transparent; }
-dialog.alert .response-area > button.destructive { background: transparent; color: var(--om-urgent); border-color: var(--om-urgent-border); }
+dialog.alert .response-area > button.destructive { background: transparent; color: var(--om-urgent); border-style: solid; border-width: {{destructive_bw}}; border-color: var(--om-urgent-border); }
 dialog.alert .response-area > button.destructive:hover, dialog.alert .response-area > button.destructive:focus-visible { background: var(--om-urgent-fill); border-color: var(--om-urgent); }
 banner > revealer > widget { background: var(--om-normal-fill); color: var(--om-fg); border: none; }
 banner button { background: var(--om-normal-fill); color: var(--om-fg); border-color: transparent; }

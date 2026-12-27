@@ -169,7 +169,8 @@ def _is_foreign_theme(theme_dir: Path) -> bool:
     (e.g. Papirus installed per-user by its official script) belongs to the user: never write
     into it and never delete anything from it.
     """
-    if not (theme_dir / "index.theme").exists():
+    idx = theme_dir / "index.theme"
+    if not (idx.exists() or idx.is_symlink()):
         return False
     if theme_dir.name not in _WARNED_FOREIGN:
         _WARNED_FOREIGN.add(theme_dir.name)
@@ -190,6 +191,10 @@ def _prune_empty_dirs(start: Path, stop_at: Path) -> None:
             break
 
 
+MENU_ICON_FILES = {"open-menu.svg", "open-menu-symbolic.svg"}
+MENU_ICON_SIZES = ("16x16", "22x22", "24x24")
+
+
 def _prune_symbolic_overrides(icons_root: Path, filenames: set[str], keep: set[str] | None = None) -> bool:
     """Remove generated symbolic SVG overrides from icon themes not in `keep`, pruning empty dirs."""
     if not icons_root.is_dir():
@@ -200,7 +205,7 @@ def _prune_symbolic_overrides(icons_root: Path, filenames: set[str], keep: set[s
             continue
         if _is_foreign_theme(theme_dir):
             continue
-        for kind in ("places", "mimetypes", "devices", "panel"):
+        for kind in ("places", "mimetypes", "devices", "panel", "actions", "symbolic/actions", "symbolic-up-to-20/actions"):
             for sub in theme_dir.glob(f"*/{kind}"):
                 for fname in filenames:
                     dst = sub / fname
@@ -214,6 +219,14 @@ def _prune_symbolic_overrides(icons_root: Path, filenames: set[str], keep: set[s
 _NEUTRAL_SVG_HEX_RE = re.compile(
     r"(?i)#(?:222222|222(?![0-9a-f])|2d3336|2e3434|2e3436|363636|444444|474747|808080|bebebe|dfdfdf)"
 )
+_SVG_SQUARE_SIZE_RE = re.compile(r'width="(\d+)"\s+height="\1"')
+
+
+def _ensure_viewbox(svg: str) -> str:
+    """Add the implicit viewBox so the SVG scales instead of being cropped or padded at other sizes."""
+    if "viewBox=" in svg:
+        return svg
+    return _SVG_SQUARE_SIZE_RE.sub(r'width="\1" height="\1" viewBox="0 0 \1 \1"', svg, count=1)
 
 
 def _recolor_symbolic_svg(raw: str, hex_col: str) -> str:
@@ -224,9 +237,7 @@ def _recolor_symbolic_svg(raw: str, hex_col: str) -> str:
         .replace('fill="currentColor"', f'fill="{hex_col}"')
         .replace("fill:currentColor", f"fill:{hex_col}")
     )
-    if "viewBox=" not in svg and 'width="16"' in svg and 'height="16"' in svg:
-        svg = svg.replace('width="16" height="16"', 'width="16" height="16" viewBox="0 0 16 16"', 1)
-    return svg
+    return _ensure_viewbox(svg)
 
 
 def nearest_papirus_folder_color(accent_hex: str) -> str:
@@ -503,6 +514,85 @@ def sync_papirus_folder_icons(state: dict, data_home: Path, uninstall: bool = Fa
     return changed
 
 
+def _theme_action_subdirs(icon_theme: str) -> list[str]:
+    """Return all `actions` subdirs (incl. `@2x`, `symbolic`, `symbolic-up-to-20`) from `index.theme`."""
+    data_home = _xdg_dir("XDG_DATA_HOME", ".local/share")
+    roots = [data_home / "icons", Path.home() / ".icons", Path("/usr/share/icons"), Path("/usr/local/share/icons")]
+    for root in roots:
+        idx = root / icon_theme / "index.theme"
+        if not idx.is_file():
+            continue
+        cp = configparser.RawConfigParser()
+        cp.optionxform = str
+        try:
+            cp.read(idx, encoding="utf-8")
+            raw_dirs = (
+                cp.get("Icon Theme", "Directories", fallback="")
+                + ","
+                + cp.get("Icon Theme", "ScaledDirectories", fallback="")
+            )
+            dirs = list(dict.fromkeys(d.strip() for d in raw_dirs.split(",") if d.strip()))
+            acts = [d for d in dirs if d.endswith("/actions")]
+            if acts:
+                return acts
+        except Exception:
+            pass
+    return [f"{s}/{k}" for s in MENU_ICON_SIZES for k in ("actions", "symbolic/actions")] + [
+        "16x16/symbolic-up-to-20/actions",
+        "16x16@2x/symbolic-up-to-20/actions",
+    ]
+
+
+def sync_menu_icons(state: dict, data_home: Path, uninstall: bool = False) -> bool:
+    """Match Papirus `open-menu(-symbolic)` dot size to `view-more(-symbolic)` across all scales."""
+    from omarchy_gtk.desktop import desktop_settings, write_if_changed
+
+    icons_root = data_home / "icons"
+    if uninstall:
+        return _prune_symbolic_overrides(icons_root, MENU_ICON_FILES)
+
+    active_theme = desktop_settings(state)["gtk-icon-theme-name"]
+    if not active_theme.startswith("Papirus"):
+        return _prune_symbolic_overrides(icons_root, MENU_ICON_FILES)
+
+    changed = _prune_symbolic_overrides(icons_root, MENU_ICON_FILES, keep={active_theme})
+    if _is_foreign_theme(icons_root / active_theme):
+        return changed
+
+    fg_c = parse_hex_rgba(state["tokens"]["palette"]["foreground"])
+    fg_hex = f"#{int(fg_c[0]):02x}{int(fg_c[1]):02x}{int(fg_c[2]):02x}"
+    sys_roots = [Path("/usr/share/icons"), Path("/usr/local/share/icons")]
+
+    for sub in _theme_action_subdirs(active_theme):
+        is_sym = "/symbolic" in sub
+        src_name = "view-more-symbolic.svg" if is_sym else "view-more.svg"
+        dst_name = "open-menu-symbolic.svg" if is_sym else "open-menu.svg"
+        base_size = sub.split("/", 1)[0].split("@", 1)[0]
+        src = next(
+            (
+                root / theme_cand / cand_sub / src_name
+                for theme_cand in dict.fromkeys((active_theme, "Papirus"))
+                for cand_sub in dict.fromkeys((sub, sub.replace("@2x", ""), f"{base_size}/symbolic/actions" if is_sym else f"{base_size}/actions"))
+                for root in sys_roots
+                if (root / theme_cand / cand_sub / src_name).is_file()
+            ),
+            None,
+        )
+        if src is None:
+            continue
+        raw = src.read_text(encoding="utf-8", errors="replace")
+        # Keep currentColor on symbolic icons so GTK tints hover/disabled states dynamically.
+        if is_sym:
+            svg = _ensure_viewbox(raw)
+        else:
+            svg = _recolor_symbolic_svg(raw, fg_hex)
+        dst_dir = icons_root / active_theme / sub
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        if write_if_changed(dst_dir / dst_name, svg):
+            changed = True
+    return changed
+
+
 def sync_symbolic_folder_icons(state: dict, data_home: Path, uninstall: bool = False) -> bool:
     """Sync the Papirus overlay: theme-colored symbolic places/drives (16 px) and accent folders (larger)."""
     from omarchy_gtk.desktop import desktop_settings, write_if_changed
@@ -535,9 +625,10 @@ def sync_symbolic_folder_icons(state: dict, data_home: Path, uninstall: bool = F
         c_sym = _prune_symbolic_overrides(icons_root, all_svgs)
         c_pap = sync_papirus_folder_icons(state, data_home, uninstall=True)
         c_drv = sync_symbolic_drive_icons(state, data_home, uninstall=True)
+        c_mnu = sync_menu_icons(state, data_home, uninstall=True)
         if stamp_path.is_file() or stamp_path.is_symlink():
             stamp_path.unlink()
-        return c_sym or c_pap or c_drv
+        return c_sym or c_pap or c_drv or c_mnu
 
     active_theme = desktop_settings(state)["gtk-icon-theme-name"]
     fg_c = parse_hex_rgba(state["tokens"]["palette"]["foreground"])
@@ -545,7 +636,7 @@ def sync_symbolic_folder_icons(state: dict, data_home: Path, uninstall: bool = F
     ac_c = parse_hex_rgba(state["tokens"]["palette"]["accent"])
     ac_hex = f"#{int(ac_c[0]):02x}{int(ac_c[1]):02x}{int(ac_c[2]):02x}"
     desired_stamp = {
-        "v": 5,
+        "v": 8,
         "iconTheme": active_theme,
         "fg": fg_hex,
         "accent": ac_hex,
@@ -562,12 +653,13 @@ def sync_symbolic_folder_icons(state: dict, data_home: Path, uninstall: bool = F
         c_sym = _prune_symbolic_overrides(icons_root, all_svgs)
         c_pap = sync_papirus_folder_icons(state, data_home, uninstall=False)
         c_drv = sync_symbolic_drive_icons(state, data_home, uninstall=False)
+        c_mnu = sync_menu_icons(state, data_home, uninstall=False)
         icons_root.mkdir(parents=True, exist_ok=True)
         write_if_changed(stamp_path, json.dumps(desired_stamp, sort_keys=True) + "\n")
-        return c_sym or c_pap or c_drv
+        return c_sym or c_pap or c_drv or c_mnu
 
     # Only Papirus is supported: remove every overlay this project wrote (incl. legacy Adwaita ones).
-    c_sym = _prune_symbolic_overrides(icons_root, all_svgs | ALL_DRIVE_SVGS)
+    c_sym = _prune_symbolic_overrides(icons_root, all_svgs | ALL_DRIVE_SVGS | MENU_ICON_FILES)
     c_pap = _prune_papirus_folder_overrides(icons_root)
     if stamp_path.is_file() or stamp_path.is_symlink():
         stamp_path.unlink()

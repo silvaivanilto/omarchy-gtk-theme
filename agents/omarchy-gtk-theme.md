@@ -14,7 +14,7 @@ independente e resolve os tokens por conta própria (`colors.toml`, `shell.toml`
 - Fontes: `current/theme/colors.toml`, `current/theme/shell.toml`, `~/.config/omarchy/shell.toml` (usuário vence),
   Hyprland (`decoration:rounding` -> `radius`, `animations:enabled` -> `reduceMotion`, que no desktop vira `* { transition: none; animation: none; }`), fontconfig `monospace`.
   Ícones: só Papirus (`Papirus-Dark`/`Papirus-Light` pelo `mode`); `icons.theme` é ignorado e `OMARCHY_GTK_ICON_THEME` só aceita uma variante do Papirus. Sem Papirus instalado, avisa em vez de cair para o Adwaita.
-- Há dois resolvedores equivalentes: `resolve_state()` em `omarchy_gtk/tokens.py` (reexportado por `bin/omarchy-gtk-apply`) e `resolveFallbackState()` em `src/theme.js`.
+- Há dois resolvedores equivalentes: `resolve_state()` em `omarchy_gtk/tokens.py` e `resolveFallbackState()` em `src/theme.js`.
   Ambos são validados contra `tests/fixtures/expected/*.json`.
 - Estados (`[controls]`): prioridade **pressed > focus > hover-cursor > selected > normal**. Preenchimentos: normal 0.04,
   hover 0.08, selected 0.18, pressed 0.22, selection 0.35; bordas: normal 0.4, hover 0.25, selected largura 0, focus espelha hover.
@@ -54,7 +54,7 @@ independente e resolve os tokens por conta própria (`colors.toml`, `shell.toml`
 - **Três geradores GTK 4 devem ficar idênticos**: Python (`generate_gtk4_css`), `theme.js` e `src/style.css`.
   Teste: `test_style_css_matches_tokyo_night_gtk4_baseline` + `gjs -m tests/test_theme.mjs`.
 - Testes: `python3 tests/test_apply_parity.py -v` e `gjs -m tests/test_theme.mjs` (npm pode não estar no PATH).
-- **Regra do usuário**: ao final de qualquer alteração, rodar `bin/omarchy-gtk-apply --install-hooks`.
+- **Regra do usuário**: ao final de qualquer alteração, rodar `--install-hooks`. Se existir a cópia instalada (`~/.local/share/omarchy-gtk-theme`), atualizá-la com o `rsync` do README e usar `~/.local/bin/omarchy-gtk-apply --install-hooks`: rodar o `bin/` do checkout apontaria os hooks para o checkout.
 
 ### Armadilhas conhecidas do GTK 3 (descobertas na prática)
 
@@ -77,5 +77,6 @@ independente e resolve os tokens por conta própria (`colors.toml`, `shell.toml`
 
 1. Ler `css/` (`gtk4/`, `gtk3/`, `apps/`), `bin/omarchy-gtk-apply` e `src/theme.js` antes de opinar.
 2. Qualquer regra nova de CSS vai para `css/gtk4/` (mantendo `bin/omarchy-gtk-apply`, `src/theme.js` e `src/style.css` idênticos) ou para `css/gtk3/` / `css/apps/`.
-3. Verificar com os testes, comparar com captura visual (mais de um tema/raio) e rodar `--install-hooks` no final.
+3. Verificar com os testes, comparar com captura visual (mais de um tema/raio) e rodar `--install-hooks` no final (ver a regra do usuário acima).
+   Antialiasing: conferir em escala fracionária com `bin/omarchy-gtk-snap --scale 1.25`; no GTK 4 o atalho `background:` zera o `background-clip`, então anéis opacos (`scale slider`) precisam de `background-clip: padding-box` depois dele.
 4. Só afirmar o que foi lido no código ou observado em saída de comando.

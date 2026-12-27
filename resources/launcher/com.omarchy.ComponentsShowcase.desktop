@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=GTK Showcase
+Comment=Preview GTK 4 and libadwaita widgets in the current Omarchy theme
+Comment[pt_BR]=Veja os componentes GTK 4 e libadwaita no tema atual do Omarchy
+Exec=@EXEC@
+Icon=com.omarchy.ComponentsShowcase
+Categories=Development;GTK;
+Keywords=gtk;theme;widgets;omarchy;components;
+Terminal=false
+StartupNotify=true
+StartupWMClass=com.omarchy.ComponentsShowcase

@@ -161,8 +161,8 @@ export const MiscPage = GObject.registerClass(
                 ).lookup_icon(
                     'image-x-generic-symbolic',
                     null,
-                    64,
-                    1,
+                    100,
+                    2,
                     Gtk.TextDirection.NONE,
                     0
                 )

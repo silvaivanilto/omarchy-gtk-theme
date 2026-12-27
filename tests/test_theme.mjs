@@ -11,9 +11,11 @@ import {
     contrastFg,
     lineHeightPx,
     parseColor,
+    recolorSvgTexture,
     resolveFallbackState,
     themeController,
 } from '../src/theme.js';
+import {BlockArt, blockArtRects} from '../src/components/BlockArt.js';
 import {MainWindow} from '../src/components/MainWindow.js';
 import {ButtonsPage} from '../src/pages/ButtonsPage.js';
 import {ContainersPage} from '../src/pages/ContainersPage.js';
@@ -524,6 +526,72 @@ function testPythonJsSyntheticParity() {
     }
 }
 
+function testInvalidInputParity() {
+    const here = GLib.path_get_dirname(import.meta.url.replace('file://', ''));
+    const projectRoot = GLib.path_get_dirname(here);
+    const tmp = GLib.dir_make_tmp('omarchy-gtk-invalid-XXXXXX');
+    const keys = ['OMARCHY_GTK_THEME_DIR', 'OMARCHY_GTK_ROUNDING', 'OMARCHY_GTK_FONT_FAMILY'];
+    const saved = keys.map(k => GLib.getenv(k));
+    try {
+        GLib.file_set_contents(
+            `${tmp}/colors.toml`,
+            'foreground = "oops"\ncolor7 = "#112233"\ndark_foreground = "nope"\nmuted = "bad"\n'
+        );
+        GLib.setenv('OMARCHY_GTK_THEME_DIR', tmp, true);
+        GLib.setenv('OMARCHY_GTK_FONT_FAMILY', 'monospace', true);
+        // Odd control heights also exercise the knob/track parity rules.
+        for (const [rounding, height, base] of [['Infinity', 31, 'Infinity'], ['nan', 41, '0'], ['7', 53, '13']]) {
+            GLib.file_set_contents(
+                `${tmp}/shell.toml`,
+                `[font]\nbase-size = ${base}\n[spacing]\ncontrol-height = ${height}\nmeter-thickness = 5\n[controls]\nnormal-border-width = 3\n`
+            );
+            GLib.setenv('OMARCHY_GTK_ROUNDING', rounding, true);
+            const st = resolveFallbackState();
+            const jsCss = `${buildColorsCss(st)}\n${buildStructureCss(st)}\n`;
+            const proc = Gio.Subprocess.new(
+                ['python3', `${projectRoot}/bin/omarchy-gtk-apply`, '--print-gtk4'],
+                Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE
+            );
+            const [, pyCss] = proc.communicate_utf8(null, null);
+            assertEq(jsCss, pyCss.replace(/^\/\*.*?\*\/\n/, ''), `invalid input parity rounding=${rounding} height=${height}`);
+        }
+    } finally {
+        keys.forEach((k, i) => (saved[i] === null ? GLib.unsetenv(k) : GLib.setenv(k, saved[i], true)));
+        removeDirRecursive(tmp);
+    }
+}
+
+function testCrispDrawing() {
+    const here = GLib.path_get_dirname(import.meta.url.replace('file://', ''));
+    const projectRoot = GLib.path_get_dirname(here);
+    // Every inked half cell is covered exactly once, by merged rectangles.
+    const art = blockArtRects('\n ▄█▀\n██ ');
+    assertEq(art.columns, 4, 'block art columns');
+    assertEq(art.rows, 4, 'block art rows');
+    const cells = art.rects.flatMap(({x, y, w, h}) =>
+        Array.from({length: w * h}, (_, i) => `${x + (i % w)},${y + Math.floor(i / w)}`)
+    );
+    assertEq(new Set(cells).size, cells.length, 'block art rectangles overlap');
+    assertEq(cells.sort().join(' '), '0,2 0,3 1,1 1,2 1,3 2,0 2,1 3,0', 'block art cells');
+
+    // The art shrinks in whole pixels when the width is short, and keeps its proportions.
+    if (Gtk.init_check()) {
+        const logo = new BlockArt('█'.repeat(10));
+        const [minWidth, width] = logo.measure(Gtk.Orientation.HORIZONTAL, -1);
+        assertEq(`${minWidth} ${width}`, '10 70', 'block art width');
+        const height = w => logo.measure(Gtk.Orientation.VERTICAL, w)[1];
+        assertEq([-1, 500, 70, 69, 35, 10].map(height).join(' '), '16 16 16 14 6 2', 'block art height for width');
+    }
+
+    // SVG icons rasterize at the exact device size (24 px at scale 1.25).
+    for (const name of ['discord', 'github', 'manual', 'youtube']) {
+        const tex = recolorSvgTexture(`${projectRoot}/resources/${name}.svg`, '#ffffff', 30);
+        assertEq(`${tex.get_width()}x${tex.get_height()}`, '30x30', `${name}.svg texture size`);
+    }
+}
+
+testCrispDrawing();
+testInvalidInputParity();
 testPythonJsSyntheticParity();
 testPagesReactiveSpacing();
 testLiveThemeSwitch();

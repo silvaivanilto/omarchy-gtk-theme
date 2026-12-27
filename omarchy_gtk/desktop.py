@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import configparser
 import contextlib
 import fcntl
-import io
+import json
 import os
 import re
 import shutil
@@ -22,12 +21,18 @@ from omarchy_gtk.css import (
     generate_xdg_portal_css,
 )
 from omarchy_gtk.icons import DEFAULT_ICON_THEME, PAPIRUS_THEMES, icon_theme_installed, sync_symbolic_folder_icons
-from omarchy_gtk.tokens import _env_opt, _round_half_up, _xdg_dir
+from omarchy_gtk.tokens import _env_opt, _round_half_up, _xdg_dir, has_fractional_scale
 
 MARK_BEGIN = "/* omarchy-gtk-theme begin */"
 MARK_END = "/* omarchy-gtk-theme end */"
 _WARNED_MISSING: list[str] = []
 SETTINGS_KEYS = ("gtk-font-name", "gtk-icon-theme-name", "gtk-application-prefer-dark-theme")
+INTERFACE_SCHEMA = "org.gnome.desktop.interface"
+
+
+def _read_text(path: Path) -> str:
+    """Read a user file losslessly: bytes that are not UTF-8 survive a round trip through `write_if_changed`."""
+    return path.read_text(encoding="utf-8", errors="surrogateescape")
 
 
 def _symlink_target(path: Path) -> Path | None:
@@ -38,7 +43,10 @@ def _symlink_target(path: Path) -> Path | None:
         target = path.resolve()
     except (OSError, RuntimeError):  # symlink loop
         return None
-    if not target.parent.is_dir() or target.is_dir():
+    if target.is_dir():
+        return None
+    if not target.parent.is_dir():
+        print(f"omarchy-gtk-apply: {target.parent} does not exist; replacing the link {path} with a regular file.", file=sys.stderr)
         return None
     # The atomic write needs a temp file next to the target; a read-only store (e.g. home-manager's
     # /nix/store) cannot be updated in place, so fall back to replacing the link.
@@ -63,7 +71,7 @@ def write_if_changed(path: Path, content: str, follow_symlinks: bool = False) ->
         path.unlink()
     elif path.is_file():
         try:
-            if path.read_text(encoding="utf-8", errors="replace") == content:
+            if _read_text(path) == content:
                 return False
         except OSError:
             pass
@@ -73,6 +81,7 @@ def write_if_changed(path: Path, content: str, follow_symlinks: bool = False) ->
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",
+            errors="surrogateescape",
             dir=str(path.parent),
             prefix=f".{path.name}.",
             suffix=".tmp",
@@ -93,8 +102,7 @@ def write_if_changed(path: Path, content: str, follow_symlinks: bool = False) ->
 
 
 def update_import_block(gtk_css: Path, import_line: str, uninstall: bool) -> None:
-    gtk_css.parent.mkdir(parents=True, exist_ok=True)
-    text = gtk_css.read_text(encoding="utf-8", errors="replace") if gtk_css.is_file() else ""
+    text = _read_text(gtk_css) if gtk_css.is_file() else ""
     pattern = re.compile(rf"\n?{re.escape(MARK_BEGIN)}.*?{re.escape(MARK_END)}\n?", re.S)
     cleaned = pattern.sub("\n", text).strip()
     if uninstall:
@@ -107,6 +115,7 @@ def update_import_block(gtk_css: Path, import_line: str, uninstall: bool) -> Non
         elif gtk_css.is_file():
             gtk_css.unlink()
         return
+    gtk_css.parent.mkdir(parents=True, exist_ok=True)
     block = f"{MARK_BEGIN}\n{import_line}\n{MARK_END}"
     out = f"{block}\n\n{cleaned}\n" if cleaned else f"{block}\n"
     write_if_changed(gtk_css, out, follow_symlinks=True)
@@ -156,60 +165,187 @@ def desktop_settings(state: dict) -> dict[str, str]:
     }
 
 
-def sync_gtk_settings_ini(config_dir: Path, values: dict[str, str] | None) -> bool:
-    """Write (or, with `values=None`, remove) the synced keys in `settings.ini`, keeping the rest."""
+def _ini_section(line: str) -> str | None:
+    m = re.match(r"\s*\[([^\]]+)\]\s*$", line)
+    return m.group(1) if m else None
+
+
+def _ini_settings_lines(lines: list[str]) -> Iterator[tuple[int, str, str]]:
+    """Yield (index, key, value) for every `key=value` line inside `[Settings]`."""
+    section: str | None = None
+    for i, line in enumerate(lines):
+        name = _ini_section(line)
+        if name is not None:
+            section = name
+        elif section == "Settings" and "=" in line and not line.lstrip().startswith(("#", ";")):
+            key, value = line.split("=", 1)
+            yield i, key.strip(), value.strip()
+
+
+def _read_ini_lines(path: Path) -> list[str]:
+    return _read_text(path).splitlines() if path.is_file() else []
+
+
+def read_gtk_settings_ini(config_dir: Path) -> dict[str, str | None]:
+    """Current values of the synced keys in `settings.ini` (None when a key is absent)."""
+    found: dict[str, str | None] = dict.fromkeys(SETTINGS_KEYS)
+    for _, key, value in _ini_settings_lines(_read_ini_lines(config_dir / "settings.ini")):
+        if key in found:
+            found[key] = value
+    return found
+
+
+def _repair_ini(lines: list[str]) -> list[str]:
+    """Make a file GTK would reject as a whole loadable again, without dropping any user content."""
+    out: list[str] = []
+    seen_section = False
+    for line in lines:
+        text = line.strip()
+        if _ini_section(line) is not None:
+            seen_section = True
+        elif text and not text.startswith("#"):
+            if "=" not in text or text.startswith("="):
+                line = f"# {line}"
+            elif not seen_section:
+                out.append("[Settings]")
+                seen_section = True
+        out.append(line)
+    return out
+
+
+def sync_gtk_settings_ini(
+    config_dir: Path, values: dict[str, str] | None, restore: dict[str, str | None] | None = None
+) -> bool:
+    """Write the synced keys in `settings.ini`, editing only their lines and keeping everything else.
+
+    With `values=None` the keys go back to `restore` (from `read_gtk_settings_ini`), or are removed.
+    """
     path = config_dir / "settings.ini"
-    parser = configparser.RawConfigParser(strict=False)
-    parser.optionxform = str  # keep key case
-    if path.is_file():
-        try:
-            parser.read(path, encoding="utf-8")
-        except configparser.Error:
-            parser = configparser.RawConfigParser(strict=False)
-            parser.optionxform = str
-    if not parser.has_section("Settings"):
-        if values is None:
+    lines = _read_ini_lines(path)
+    if values is None:
+        if not any(_ini_section(line) == "Settings" for line in lines):
             return False
-        parser.add_section("Settings")
-    for key in SETTINGS_KEYS:
-        if values is None:
-            parser.remove_option("Settings", key)
+        wanted = {key: (restore or {}).get(key) for key in SETTINGS_KEYS}
+    else:
+        lines = _repair_ini(lines)
+        wanted = {key: values[key] for key in SETTINGS_KEYS}
+
+    drop: set[int] = set()
+    pending = {key: value for key, value in wanted.items() if value is not None}
+    for i, key, _ in list(_ini_settings_lines(lines)):
+        if key not in wanted:
+            continue
+        if key in pending:
+            lines[i] = f"{key}={pending.pop(key)}"
         else:
-            parser.set("Settings", key, values[key])
-    if values is None and not parser.options("Settings") and not path.is_symlink():
-        if path.is_file():
-            path.unlink()
-            return True
-        return False
-    buf = io.StringIO()
-    parser.write(buf, space_around_delimiters=False)
-    return write_if_changed(path, buf.getvalue(), follow_symlinks=True)
+            drop.add(i)  # duplicate, or a key to remove
+    lines = [line for i, line in enumerate(lines) if i not in drop]
+
+    if pending:
+        start = next((i for i, line in enumerate(lines) if _ini_section(line) == "Settings"), None)
+        if start is None:
+            if lines and lines[-1].strip():
+                lines.append("")
+            start = len(lines)
+            lines.append("[Settings]")
+        end = next((i for i in range(start + 1, len(lines)) if _ini_section(lines[i]) is not None), len(lines))
+        while end > start + 1 and not lines[end - 1].strip():
+            end -= 1
+        lines[end:end] = [f"{key}={value}" for key, value in pending.items()]
+
+    if values is None and not path.is_symlink() and all(line.strip() in ("", "[Settings]") for line in lines):
+        path.unlink()
+        return True
+    return write_if_changed(path, "\n".join(lines).rstrip("\n") + "\n", follow_symlinks=True)
 
 
-def sync_gsettings(values: dict[str, str]) -> None:
-    """Mirror font, icon theme and color scheme to GNOME settings (used by GTK apps and portals)."""
-    if not shutil.which("gsettings") or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+def _gsettings(*args: str) -> str | None:
+    """Run `gsettings <args>`; None on failure. A stuck D-Bus must not hang the hook or the watcher."""
+    try:
+        res = subprocess.run(["gsettings", *args], capture_output=True, text=True, check=False, timeout=3)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return res.stdout.strip() if res.returncode == 0 else None
+
+
+def _gsettings_available() -> bool:
+    return bool(shutil.which("gsettings") and os.environ.get("DBUS_SESSION_BUS_ADDRESS"))
+
+
+def sync_gsettings(values: dict[str, str], previous: dict[str, str | None] | None = None) -> None:
+    """Mirror font, icon theme, color scheme and font rendering to GNOME settings (GTK apps, portals).
+
+    The value each key had before the first change is recorded in `previous`.
+    """
+    if not _gsettings_available():
         return
+    previous = previous if previous is not None else {}
     wanted = {
         "font-name": values["gtk-font-name"],
         "icon-theme": values["gtk-icon-theme-name"],
         "color-scheme": "prefer-dark" if values["gtk-application-prefer-dark-theme"] == "1" else "prefer-light",
     }
-    # A stuck D-Bus must not hang the theme-set hook or the watcher.
+    # On fractional scales the compositor resamples GTK 3 surfaces, which smears LCD subpixels into
+    # colored fringes, and GTK 4's `automatic` font rendering cuts off the top row of some glyphs.
+    # Use grayscale and `manual` there, and go back to the user's values on integer scales.
+    fractional = has_fractional_scale()
+    for key, value in (("font-antialiasing", "grayscale"), ("font-rendering", "manual")):
+        if fractional:
+            wanted[key] = value
+        elif fractional is False and previous.get(key):
+            wanted[key] = previous[key]
     for key, value in wanted.items():
-        try:
-            cur = subprocess.run(
-                ["gsettings", "get", "org.gnome.desktop.interface", key],
-                capture_output=True, text=True, check=False, timeout=3,
-            )
-            if cur.returncode == 0 and cur.stdout.strip().strip("'") == value:
-                continue
-            subprocess.run(
-                ["gsettings", "set", "org.gnome.desktop.interface", key, value],
-                capture_output=True, check=False, timeout=3,
-            )
-        except subprocess.TimeoutExpired:
-            return
+        cur = _gsettings("get", INTERFACE_SCHEMA, key)
+        if cur is None:
+            continue
+        cur = cur.strip("'")
+        if cur == value:
+            continue
+        previous.setdefault(key, cur)
+        _gsettings("set", INTERFACE_SCHEMA, key, value)
+
+
+def restore_gsettings(previous: dict[str, str | None]) -> None:
+    """Put back the values recorded by `sync_gsettings` (None: unknown, leave the key alone)."""
+    if not _gsettings_available():
+        return
+    for key, value in previous.items():
+        if value is not None:
+            _gsettings("set", INTERFACE_SCHEMA, key, value)
+
+
+def _prefs_path(config_home: Path) -> Path:
+    return config_home / "omarchy-gtk-theme/state.json"
+
+
+def load_prefs(config_home: Path) -> dict:
+    """Persisted preferences: `syncSettings` and the `previous` desktop values used by --uninstall."""
+    try:
+        data = json.loads(_prefs_path(config_home).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    if "previous" in data:
+        previous = data["previous"] if isinstance(data["previous"], dict) else {}
+        data["previous"] = {k: v if isinstance(v := previous.get(k), dict) else {} for k in ("ini", "gsettings")}
+    return data
+
+
+def save_prefs(config_home: Path, prefs: dict) -> None:
+    write_if_changed(_prefs_path(config_home), json.dumps(prefs, indent=2, sort_keys=True) + "\n", follow_symlinks=True)
+
+
+def remove_prefs(config_home: Path) -> None:
+    path = _prefs_path(config_home)
+    path.unlink(missing_ok=True)
+    with contextlib.suppress(OSError):
+        path.parent.rmdir()
+
+
+def settings_sync_enabled(config_home: Path) -> bool:
+    env = os.environ.get("OMARCHY_GTK_SYNC_SETTINGS")
+    return env != "0" if env is not None else load_prefs(config_home).get("syncSettings", True) is not False
 
 
 @contextlib.contextmanager
@@ -241,12 +377,14 @@ def apply_state(
     sync_settings: bool | None = None,
 ) -> None:
     if sync_settings is None:
-        sync_settings = os.environ.get("OMARCHY_GTK_SYNC_SETTINGS", "1") != "0"
+        sync_settings = settings_sync_enabled(gtk3_dir.parent)
     is_live_gtk3 = gtk3_dir == _xdg_dir("XDG_CONFIG_HOME", ".config") / "gtk-3.0"
     is_live_desktop = gtk3_dir.resolve() == (Path.home() / ".config/gtk-3.0").resolve()
     runtime_dir = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
     lock_ctx = _apply_lock(runtime_dir) if is_live_gtk3 else contextlib.nullcontext()
     with lock_ctx:
+        prefs = load_prefs(gtk3_dir.parent) if is_live_gtk3 else {}
+        installed_before = (gtk3_dir / "omarchy.css").is_file()
         gtk4_dir.mkdir(parents=True, exist_ok=True)
         gtk3_dir.mkdir(parents=True, exist_ok=True)
         c4 = write_if_changed(gtk4_dir / "omarchy.css", generate_gtk4_css(state))
@@ -261,11 +399,24 @@ def apply_state(
         )
         if sync_settings:
             values = desktop_settings(state)
+            if "previous" not in prefs:
+                # Installed by a version that kept no backup: what is there now is ours, not the user's.
+                upgraded = installed_before and not prefs.pop("settingsUntouched", False)
+                prefs["previous"] = {
+                    "ini": {} if upgraded else {d.name: read_gtk_settings_ini(d) for d in (gtk4_dir, gtk3_dir)},
+                    "gsettings": dict.fromkeys(("font-name", "icon-theme", "color-scheme")) if upgraded else {},
+                }
             c4 = sync_gtk_settings_ini(gtk4_dir, values) or c4
             c3 = sync_gtk_settings_ini(gtk3_dir, values) or c3
             if is_live_desktop:
-                sync_gsettings(values)
-        c_ico = sync_symbolic_folder_icons(state, _xdg_dir("XDG_DATA_HOME", ".local/share"), uninstall=False) if is_live_gtk3 else False
+                sync_gsettings(values, prefs["previous"]["gsettings"])
+            if is_live_gtk3:
+                save_prefs(gtk3_dir.parent, prefs)
+        elif is_live_gtk3 and not installed_before and "previous" not in prefs:
+            prefs["settingsUntouched"] = True  # --uninstall must not remove keys we never wrote
+            save_prefs(gtk3_dir.parent, prefs)
+        sync_icons = is_live_gtk3 and (is_live_desktop or bool(os.environ.get("XDG_DATA_HOME", "").strip()))
+        c_ico = sync_symbolic_folder_icons(state, _xdg_dir("XDG_DATA_HOME", ".local/share"), uninstall=False) if sync_icons else False
         if (c3 or c_ico) and is_live_desktop:
             restart_portal_gtk_if_active()
         if not quiet and (always_log or c4 or c3):

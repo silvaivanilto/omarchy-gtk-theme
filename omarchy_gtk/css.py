@@ -45,24 +45,32 @@ def _border_decl(
     """Format CSS border declarations for GTK 4 (via CSS vars) or GTK 3 (inline rgba)."""
     bw = [float(x) for x in b.get("widths", [0, 0, 0, 0])]
     w = [max(reserve[i], bw[i]) if reserve else bw[i] for i in range(4)]
-    out = f"border-style: solid; border-width: {w[0]:g}px {w[1]:g}px {w[2]:g}px {w[3]:g}px; "
+    grad = b.get("gradient")
+    is_grad = not border_is_none(b) and allow_gradient and grad and len(grad.get("colors", [])) > 1
+    # GTK border-image stretches across every non-zero side with no per-side masking,
+    # so keep the border's own widths here instead of `reserve`.
+    use_w = bw if (is_grad and reserve) else w
+    out = f"border-style: solid; border-width: {use_w[0]:g}px {use_w[1]:g}px {use_w[2]:g}px {use_w[3]:g}px; "
     if border_is_none(b):
         return out + "border-color: transparent; border-image: none;"
     col_css = f"var(--{var_name})" if var_name else rgba_css(parse_hex_rgba(b["color"]))
-    grad = b.get("gradient")
-    if allow_gradient and grad and len(grad.get("colors", [])) > 1:
+    if is_grad:
         stops = ", ".join(
             f"var(--{var_name}-{i})" if var_name else rgba_css(parse_hex_rgba(c))
             for i, c in enumerate(grad["colors"])
         )
-        out += f"border-color: {col_css}; border-image: linear-gradient({grad['angle'] + 90:g}deg, {stops}) 1; "
-        if reserve:
-            out += f"border-width: {bw[0]:g}px {bw[1]:g}px {bw[2]:g}px {bw[3]:g}px;"
-        return out
+        return out + f"border-color: {col_css}; border-image: linear-gradient({grad['angle'] + 90:g}deg, {stops}) 1;"
     if reserve and any(bw[i] < w[i] for i in range(4)):
         cols = [col_css if bw[i] > 0 else "transparent" for i in range(4)]
         return out + f"border-color: {cols[0]} {cols[1]} {cols[2]} {cols[3]}; border-image: none;"
     return out + f"border-color: {col_css}; border-image: none;"
+
+
+def _border_decl_solid(widths: list[float], color_css: str) -> str:
+    return (
+        f"border-style: solid; border-width: {widths[0]:g}px {widths[1]:g}px {widths[2]:g}px {widths[3]:g}px; "
+        f"border-color: {color_css}; border-image: none;"
+    )
 
 
 def border_decl_gtk4(b: dict, var_name: str, reserve: list[float] | None, allow_gradient: bool = True) -> str:
@@ -93,21 +101,27 @@ def _control_metrics(tk: dict) -> dict[str, int]:
     knob = max(6, _round_half_up(track_h * 0.72))
     slider_track = max(4, _round_half_up(s["controlHeight"] * 0.11))
     slider_knob = max(14, _round_half_up(s["controlHeight"] * 0.38))
+    # Same parity as the track, so knobs center on whole pixels instead of drifting half a pixel.
+    knob += (track_h - knob) % 2
+    slider_knob += (slider_knob - slider_track) % 2
+    box = space(16)
+    chk_icon = _round_half_up(box * 0.85)
     ring = max(1, space(2))
     return {
         "track_h": track_h,
         "track_w": _round_half_up(track_h * 1.9),
         "knob": knob,
-        "knob_inset": max(1, _round_half_up((track_h - knob) / 2.0)),
-        "sw_r": track_h // 2 if R > 0 else 0,
-        "knob_r": knob // 2 if R > 0 else 0,
+        "knob_inset": max(1, (track_h - knob) // 2),
+        "sw_r": (track_h + 1) // 2 if R > 0 else 0,
+        "knob_r": (knob + 1) // 2 if R > 0 else 0,
         "slider_track": slider_track,
         "slider_knob": slider_knob,
         "scale_pad_y": (max(space(22), slider_knob + s["md"]) - slider_track) // 2,
         "mark_w": ring,
         "mark_h": slider_track + space(4),
         "ring": ring,
-        "box": space(16),
+        "box": box,
+        "chk_icon": chk_icon - (box - chk_icon) % 2,
         "space_24": max(s["scrollbarThickness"], space(24)),
         "space_6": space(6),
         "paned_wide": max(3, space(5)),
@@ -210,6 +224,7 @@ def _shared_css_ctx(
         "btn_min_w": max(0, s["controlHeight"] - 2 * int(reserve[3]) - 2 * s["controlPaddingX"]),
         "entry_h": m["entry_h"],
         "nb": nb,
+        "destructive_bw": " ".join(f"{max(1, w):g}px" for w in reserve),
         "sw_r": m["sw_r"],
         "knob": m["knob"],
         "knob_r": m["knob_r"],
@@ -217,13 +232,13 @@ def _shared_css_ctx(
         "scale_pad_y": m["scale_pad_y"],
         "slider_knob_half": slider_knob // 2,
         "slider_track": slider_track,
-        "slider_track_half": slider_track // 2,
+        "slider_track_half": (slider_track + 1) // 2,
         "slider_knob_inner": slider_knob - 2 * ring,
         "slider_knob_margin": (slider_knob - slider_track) // 2,
         "ring": ring,
         "mark_w": m["mark_w"],
         "mark_h": m["mark_h"],
-        "meter_r": min(r, s["meterThickness"] // 2),
+        "meter_r": min(r, (s["meterThickness"] + 1) // 2),
         "space_24": m["space_24"],
         "sb_thin": max(2, s["scrollbarThickness"] // 2),
         "tab_close_size": m["tab_close_size"],
@@ -353,6 +368,7 @@ def generate_gtk4_css(state: dict) -> str:
     b_hover = border_decl_gtk4(ctrl["hover"]["border"], "om-hover-border", reserve, allow_gradient=allow_grad)
     b_focus = border_decl_gtk4(ctrl["focus"]["border"], "om-focus-border", reserve, allow_gradient=allow_grad)
     b_none = border_decl_gtk4({"color": "#00000000", "widths": [0, 0, 0, 0], "gradient": None}, "om-normal-border", reserve, allow_gradient=False)
+    b_disabled = _border_decl_solid(reserve, "var(--om-track)")
     nb = _round_half_up(ctrl["normal"]["border"]["widths"][0])
     b_popup_thin = border_decl_gtk4(border_with_width(ctrl["normal"]["border"], 1), "om-normal-border", None, allow_gradient=False)
     tip_b = border_with_width(ctrl["normal"]["border"], max(1, _round_half_up(border_max(ctrl["normal"]["border"]))))
@@ -365,6 +381,7 @@ def generate_gtk4_css(state: dict) -> str:
         "b_hover": b_hover,
         "b_focus": b_focus,
         "b_none": b_none,
+        "b_disabled": b_disabled,
         "b_popup_thin": b_popup_thin,
         "b_tip": b_tip,
         "b_dialog": b_dialog,
@@ -376,7 +393,7 @@ def generate_gtk4_css(state: dict) -> str:
         "sw_knob_margin": max(0, m["knob_inset"] - nb),
         "sel_border_css": "transparent" if border_is_none(ctrl["selected"]["border"]) else "var(--om-selected-border)",
         "chk_size": max(0, m["box"] - 2 * nb),
-        "chk_icon_size": _round_half_up(m["box"] * 0.85),
+        "chk_icon_size": m["chk_icon"],
         "chk_border_css": "var(--om-normal-border)" if border_is_none(ctrl["selected"]["border"]) else "var(--om-selected-border)",
     }
     header = f"/* Generated from scratch by omarchy-gtk-apply for GTK 4: {theme_name} ({tk['mode']}, radius {R}px) */\n:root {{\n{chr(10).join(vars_lines)}\n}}\n\n"
@@ -541,6 +558,7 @@ def generate_gtk3_css(state: dict) -> str:
     b_hover = _border_decl_gtk3(ctrl["hover"]["border"], reserve, allow_gradient=(R == 0))
     b_focus = _border_decl_gtk3(ctrl["focus"]["border"], reserve, allow_gradient=(R == 0))
     b_none = _border_decl_gtk3({"color": "#00000000", "widths": [0, 0, 0, 0], "gradient": None}, reserve, allow_gradient=False)
+    b_disabled = _border_decl_solid(reserve, track)
     nb = _round_half_up(ctrl["normal"]["border"]["widths"][0])
     b_popup_thin = _border_decl_gtk3(border_with_width(ctrl["normal"]["border"], 1), None, allow_gradient=False)
     b_tip = b_popup_thin
@@ -551,6 +569,7 @@ def generate_gtk3_css(state: dict) -> str:
         "b_hover": b_hover,
         "b_focus": b_focus,
         "b_none": b_none,
+        "b_disabled": b_disabled,
         "b_popup_thin": b_popup_thin,
         "b_tip": b_tip,
     }

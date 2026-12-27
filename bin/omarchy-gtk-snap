@@ -1,9 +1,10 @@
 #!/bin/bash
 # Render a headless PNG snapshot of the showcase app via gtk4-broadwayd.
-# Usage: bin/omarchy-gtk-snap [--rounding N] <out.png> [page] [theme-dir]
+# Usage: bin/omarchy-gtk-snap [--rounding N] [--scale S] <out.png> [page] [theme-dir]
 set -euo pipefail
 
 ROUNDING=""
+SCALE=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --rounding)
@@ -14,8 +15,16 @@ while [[ $# -gt 0 ]]; do
       ROUNDING="${1#*=}"
       shift
       ;;
+    --scale)
+      SCALE="${2:?--scale requires a value}"
+      shift 2
+      ;;
+    --scale=*)
+      SCALE="${1#*=}"
+      shift
+      ;;
     -h|--help)
-      echo "Usage: $0 [--rounding N] <out.png> [welcome|buttons|inputs|lists|containers|dialogs|misc] [theme-dir]" >&2
+      echo "Usage: $0 [--rounding N] [--scale S] <out.png> [welcome|buttons|inputs|lists|containers|dialogs|misc] [theme-dir]" >&2
       exit 0
       ;;
     *)
@@ -25,7 +34,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ $# -lt 1 ]]; then
-  echo "Usage: $0 [--rounding N] <out.png> [welcome|buttons|inputs|lists|containers|dialogs|misc] [theme-dir]" >&2
+  echo "Usage: $0 [--rounding N] [--scale S] <out.png> [welcome|buttons|inputs|lists|containers|dialogs|misc] [theme-dir]" >&2
   exit 2
 fi
 
@@ -61,6 +70,8 @@ trap cleanup EXIT
 sleep 0.15
 
 export GDK_BACKEND=broadway
+# Broadway has no OpenGL; a session-wide GSK_RENDERER=gl/vulkan would only fail and warn.
+export GSK_RENDERER=cairo
 export BROADWAY_DISPLAY="$DISPLAY_NUM"
 export OMARCHY_GTK_SNAP="$OUT_PNG"
 [[ -n $PAGE ]] && export OMARCHY_GTK_SNAP_PAGE="$PAGE"
@@ -69,6 +80,7 @@ if [[ -n $THEME_DIR ]]; then
   TMP_CFG="$(mktemp -d)"
   export XDG_CONFIG_HOME="$TMP_CFG"
 fi
+[[ -n $SCALE ]] && export OMARCHY_GTK_SNAP_SCALE="$SCALE"
 [[ -n $ROUNDING ]] && export OMARCHY_GTK_ROUNDING="$ROUNDING"
 
 cd "$ROOT_DIR"

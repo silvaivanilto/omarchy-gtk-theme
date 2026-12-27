@@ -32,6 +32,8 @@ export const MainWindow = GObject.registerClass(
                 title: 'Omarchy GTK Theme Showcase',
                 default_width: 1000,
                 default_height: 700,
+                width_request: 360,
+                height_request: 294,
             });
 
             this._buildUI();
@@ -56,7 +58,14 @@ export const MainWindow = GObject.registerClass(
                 sidebar_width_fraction: 0.25,
                 min_sidebar_width: 200,
                 max_sidebar_width: 300,
+                show_content: true,
             });
+            // Tiled into a narrow slot, show the sidebar and the page one at a time.
+            const narrow = new Adw.Breakpoint({
+                condition: Adw.BreakpointCondition.parse('max-width: 600px'),
+            });
+            narrow.add_setter(this._navigationView, 'collapsed', true);
+            this.add_breakpoint(narrow);
 
             const sidebarPage = this._createSidebar();
             this._navigationView.set_sidebar(sidebarPage);
@@ -201,6 +210,7 @@ export const MainWindow = GObject.registerClass(
             this._contentPage.set_title(pageTitle);
             this._contentPage.set_child(nextPage);
             this._currentPageWidget = nextPage;
+            this._navigationView.show_content = true;
         }
     }
 );

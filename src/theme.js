@@ -7,6 +7,22 @@ import Pango from 'gi://Pango';
 import PangoCairo from 'gi://PangoCairo';
 
 import {DEFAULT_STRINGS, languageCode, resolveStrings} from './i18n.js';
+import {
+    DEFAULTS,
+    clamp,
+    contrastFg,
+    cubicBezier,
+    darkerColor,
+    hexRgba,
+    lerpRgbaHex,
+    mixColor,
+    parseColor,
+    rgbaCss,
+    rgbaHex,
+    withAlpha,
+} from './theme/colors.js';
+
+export {contrastFg, parseColor};
 
 function envOpt(suffix) {
     for (const prefix of ['OMARCHY_GTK_', 'OMARCHY_UI_']) {
@@ -16,233 +32,8 @@ function envOpt(suffix) {
     return null;
 }
 
-// Fallback palette defaults from the Omarchy token spec when no colors.toml keys are present.
-const DEFAULTS = {
-    foreground: {r: 0xca, g: 0xcc, b: 0xcc, a: 1},
-    background: {r: 0x10, g: 0x13, b: 0x15, a: 1},
-    urgent: {r: 0xa5, g: 0x55, b: 0x55, a: 1},
-    success: {r: 0x7f, g: 0x9f, b: 0x6f, a: 1},
-    warning: {r: 0xc0, g: 0xa0, b: 0x60, a: 1},
-};
-
-function clamp(v, min, max) {
-    return Math.min(max, Math.max(min, v));
-}
-
-function rgbaCss(c, alphaOverride = null) {
-    const a = clamp(alphaOverride === null ? c.a : alphaOverride, 0, 1);
-    return `rgba(${Math.round(c.r)}, ${Math.round(c.g)}, ${Math.round(c.b)}, ${a.toFixed(4)})`;
-}
-
-function rgbaHex(c) {
-    const h = n => clamp(Math.round(n), 0, 255).toString(16).padStart(2, '0');
-    return `#${h(c.r)}${h(c.g)}${h(c.b)}`;
-}
-
-function hexRgba(c) {
-    const h = n => clamp(Math.round(n), 0, 255).toString(16).padStart(2, '0');
-    return `#${h(c.r)}${h(c.g)}${h(c.b)}${h(clamp(c.a, 0, 1) * 255)}`;
-}
-
-function withAlpha(c, a) {
-    return {r: c.r, g: c.g, b: c.b, a: clamp(a, 0, 1)};
-}
-
-function mixColor(a, b, t) {
-    const f = clamp(t, 0, 1);
-    return {
-        r: Math.round(a.r + (b.r - a.r) * f),
-        g: Math.round(a.g + (b.g - a.g) * f),
-        b: Math.round(a.b + (b.b - a.b) * f),
-        a: (a.a ?? 1) + ((b.a ?? 1) - (a.a ?? 1)) * f,
-    };
-}
-
-function relativeLuminance(c) {
-    const lin = ch => {
-        const v = clamp(ch / 255, 0, 1);
-        return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-    };
-    return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
-}
-
-function contrastRatio(a, b) {
-    const la = relativeLuminance(a);
-    const lb = relativeLuminance(b);
-    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
-}
-
-export function contrastFg(fill, bg, fg) {
-    const bgOp = {r: bg.r, g: bg.g, b: bg.b, a: 1};
-    const fgOp = {r: fg.r, g: fg.g, b: fg.b, a: 1};
-    const crBg = contrastRatio(fill, bgOp);
-    const crFg = contrastRatio(fill, fgOp);
-    if (Math.max(crBg, crFg) >= 4.5) {
-        return crBg >= crFg ? bgOp : fgOp;
-    }
-    return relativeLuminance(fill) > 0.179
-        ? {r: 0, g: 0, b: 0, a: 1}
-        : {r: 255, g: 255, b: 255, a: 1};
-}
-
-function lerpRgbaHex(hexA, hexB, f) {
-    if (f >= 1) return hexB;
-    const a = parseColor(hexA) || {r: 0, g: 0, b: 0, a: 0};
-    const b = parseColor(hexB) || {r: 0, g: 0, b: 0, a: 0};
-    return hexRgba({
-        r: a.r + (b.r - a.r) * f,
-        g: a.g + (b.g - a.g) * f,
-        b: a.b + (b.b - a.b) * f,
-        a: a.a + (b.a - a.a) * f,
-    });
-}
-
-function bezierAxis(a, b, t) {
-    const u = 1 - t;
-    return 3 * u * u * t * a + 3 * u * t * t * b + t * t * t;
-}
-
-function cubicBezier(p, x) {
-    if (x <= 0) return 0;
-    if (x >= 1) return 1;
-    let lo = 0;
-    let hi = 1;
-    let t = x;
-    for (let i = 0; i < 40; i++) {
-        t = (lo + hi) / 2;
-        if (bezierAxis(p[0], p[2], t) < x) lo = t;
-        else hi = t;
-    }
-    return bezierAxis(p[1], p[3], t);
-}
-
-/**
- * Qt-compatible QColor::darker(round(factor * 100)) for dark theme roles.
- */
-function darkerColor(c, factor) {
-    const f = Math.round(factor * 100);
-    if (f < 100) return {...c};
-    const MAX = 65535;
-    const r = (Math.round(c.r) * 257) / MAX;
-    const g = (Math.round(c.g) * 257) / MAX;
-    const b = (Math.round(c.b) * 257) / MAX;
-    const max = Math.max(r, g, b);
-    const min = Math.min(r, g, b);
-    const delta = max - min;
-    const value = Math.round(max * MAX);
-    let hue = 65535;
-    let sat = 0;
-    if (delta > 0.00001) {
-        sat = Math.round((delta / max) * MAX);
-        let h;
-        if (
-            Math.abs(r - max) * 100000 <=
-            Math.min(Math.abs(r), Math.abs(max))
-        ) {
-            h = (g - b) / delta;
-        } else if (
-            Math.abs(g - max) * 100000 <=
-            Math.min(Math.abs(g), Math.abs(max))
-        ) {
-            h = 2 + (b - r) / delta;
-        } else {
-            h = 4 + (r - g) / delta;
-        }
-        h *= 60;
-        if (h < 0) h += 360;
-        hue = Math.round(h * 100);
-    }
-    const v16 = Math.floor((value * 100) / f);
-    const hf = hue === 65535 ? 0 : hue / 6000;
-    const sf = sat / MAX;
-    const vf = v16 / MAX;
-    let rr = vf;
-    let gg = vf;
-    let bb = vf;
-    if (sf > 0) {
-        const i = Math.floor(hf);
-        const frac = hf - i;
-        const p = vf * (1 - sf);
-        if (i & 1) {
-            const q = vf * (1 - sf * frac);
-            if (i === 1) [rr, gg, bb] = [q, vf, p];
-            else if (i === 3) [rr, gg, bb] = [p, q, vf];
-            else [rr, gg, bb] = [vf, p, q];
-        } else {
-            const t = vf * (1 - sf * (1 - frac));
-            if (i === 0) [rr, gg, bb] = [vf, t, p];
-            else if (i === 2) [rr, gg, bb] = [p, vf, t];
-            else [rr, gg, bb] = [t, p, vf];
-        }
-    }
-    const toByte = x =>
-        Math.round((clamp(Math.round(x * MAX), 0, MAX) / MAX) * 255);
-    return {r: toByte(rr), g: toByte(gg), b: toByte(bb), a: c.a};
-}
-
-export function parseColor(raw) {
-    if (!raw) return null;
-    const s = raw.trim();
-    const hex = s.match(/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/);
-    if (hex) {
-        const v = hex[1];
-        if (v.length === 3) {
-            return {
-                r: parseInt(v[0] + v[0], 16),
-                g: parseInt(v[1] + v[1], 16),
-                b: parseInt(v[2] + v[2], 16),
-                a: 1,
-            };
-        }
-        return {
-            r: parseInt(v.slice(0, 2), 16),
-            g: parseInt(v.slice(2, 4), 16),
-            b: parseInt(v.slice(4, 6), 16),
-            a: v.length === 8 ? parseInt(v.slice(6, 8), 16) / 255 : 1,
-        };
-    }
-    const hex0x = s.match(/^0x([0-9a-fA-F]{8})$/i);
-    if (hex0x) {
-        const v = hex0x[1];
-        return {
-            r: parseInt(v.slice(2, 4), 16),
-            g: parseInt(v.slice(4, 6), 16),
-            b: parseInt(v.slice(6, 8), 16),
-            a: parseInt(v.slice(0, 2), 16) / 255,
-        };
-    }
-    const hyprHex = s.match(/^rgba?\(([0-9a-fA-F]{6})([0-9a-fA-F]{2})?\)$/i);
-    if (hyprHex) {
-        const v = hyprHex[1];
-        if (s.toLowerCase().startsWith('rgb(') && hyprHex[2]) return null;
-        return {
-            r: parseInt(v.slice(0, 2), 16),
-            g: parseInt(v.slice(2, 4), 16),
-            b: parseInt(v.slice(4, 6), 16),
-            a: hyprHex[2] ? parseInt(hyprHex[2], 16) / 255 : 1,
-        };
-    }
-    const rgb3 = s.match(/^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/i);
-    if (rgb3) {
-        return {
-            r: clamp(Number(rgb3[1]), 0, 255),
-            g: clamp(Number(rgb3[2]), 0, 255),
-            b: clamp(Number(rgb3[3]), 0, 255),
-            a: 1,
-        };
-    }
-    const rgba = s.match(
-        /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*((?:\d+(?:\.\d+)?|\.\d+))\s*\)$/i
-    );
-    if (rgba) {
-        return {
-            r: clamp(Number(rgba[1]), 0, 255),
-            g: clamp(Number(rgba[2]), 0, 255),
-            b: clamp(Number(rgba[3]), 0, 255),
-            a: clamp(Number(rgba[4]), 0, 1),
-        };
-    }
-    return null;
+function finiteOr(n, fallback) {
+    return Number.isFinite(n) ? n : fallback;
 }
 
 function readTextFile(path) {
@@ -370,12 +161,14 @@ function readHyprOption(option, fallback) {
             const ins = new Gio.DataInputStream({
                 base_stream: conn.get_input_stream(),
             });
+            const decoder = new TextDecoder();
             const chunks = [];
             while (true) {
                 const bytes = ins.read_bytes(4096, null);
                 if (!bytes || bytes.get_size() === 0) break;
-                chunks.push(new TextDecoder().decode(bytes.get_data()));
+                chunks.push(decoder.decode(bytes.get_data(), {stream: true}));
             }
+            chunks.push(decoder.decode());
             conn.close(null);
             raw = chunks.join('').trim();
         } catch {
@@ -595,7 +388,7 @@ export function resolveFallbackState() {
         0,
         Math.round(
             envRounding !== null
-                ? Number(envRounding) || 0
+                ? finiteOr(Number(envRounding), 0)
                 : pinnedDir
                   ? 0
                   : readHyprOption('decoration:rounding', 0)
@@ -612,7 +405,7 @@ export function resolveFallbackState() {
 
     const baseSize = Math.max(
         1,
-        Math.round(Number(shell['font.base-size'] ?? 12)) || 12
+        Math.round(finiteOr(Number(shell['font.base-size'] ?? 12), 12))
     );
     const scaleRaw = Number(shell['spacing.scale'] ?? 1);
     const scaleNum = Number.isFinite(scaleRaw) ? Math.max(0, scaleRaw) : 1;
@@ -1049,25 +842,28 @@ function borderDecl(b, varName, reserve, allowGradient = true) {
     const w = [0, 1, 2, 3].map(i =>
         reserve ? Math.max(reserve[i], bw[i]) : bw[i]
     );
-    let out = `border-style: solid; border-width: ${w[0]}px ${w[1]}px ${w[2]}px ${w[3]}px; `;
-    if (borderIsNone(b)) {
-        return out + 'border-color: transparent; border-image: none;';
-    }
     const grad = b.gradient;
-    if (
+    const isGrad =
+        !borderIsNone(b) &&
         allowGradient &&
         grad &&
         Array.isArray(grad.colors) &&
-        grad.colors.length > 1
-    ) {
+        grad.colors.length > 1;
+    // GTK border-image stretches across every non-zero side with no per-side masking,
+    // so keep the border's own widths here instead of `reserve`.
+    const useW = isGrad && reserve ? bw : w;
+    let out = `border-style: solid; border-width: ${useW[0]}px ${useW[1]}px ${useW[2]}px ${useW[3]}px; `;
+    if (borderIsNone(b)) {
+        return out + 'border-color: transparent; border-image: none;';
+    }
+    if (isGrad) {
         const stops = grad.colors
             .map((_, i) => `var(--${varName}-${i})`)
             .join(', ');
-        out += `border-color: var(--${varName}); border-image: linear-gradient(${grad.angle + 90}deg, ${stops}) 1; `;
-        if (reserve) {
-            out += `border-width: ${bw[0]}px ${bw[1]}px ${bw[2]}px ${bw[3]}px;`;
-        }
-        return out;
+        return (
+            out +
+            `border-color: var(--${varName}); border-image: linear-gradient(${grad.angle + 90}deg, ${stops}) 1;`
+        );
     }
     if (reserve && [0, 1, 2, 3].some(i => bw[i] < w[i])) {
         const cols = [0, 1, 2, 3].map(i =>
@@ -1079,6 +875,10 @@ function borderDecl(b, varName, reserve, allowGradient = true) {
         );
     }
     return out + `border-color: var(--${varName}); border-image: none;`;
+}
+
+function borderDeclSolid(widths, colorCss) {
+    return `border-style: solid; border-width: ${widths[0]}px ${widths[1]}px ${widths[2]}px ${widths[3]}px; border-color: ${colorCss}; border-image: none;`;
 }
 
 function borderVars(name, b, allowGradient = true) {
@@ -1296,6 +1096,7 @@ export function buildStructureCss(state) {
         reserve,
         false
     );
+    const bDisabled = borderDeclSolid(reserve, 'var(--om-track)');
     const selBorderNone = borderIsNone(ctrl.selected.border);
 
     const nb = Math.round(ctrl.normal.border.widths[0] || 0);
@@ -1325,12 +1126,16 @@ export function buildStructureCss(state) {
         px <= 0 ? 0 : Math.max(1, Math.round(px * Number(s.scale || 1)));
     const trackH = Math.max(22, Math.round(s.controlHeight * 0.55));
     const trackW = Math.round(trackH * 1.9);
-    const knob = Math.max(6, Math.round(trackH * 0.72));
-    const knobInset = Math.max(1, Math.round((trackH - knob) / 2));
-    const swR = R > 0 ? Math.floor(trackH / 2) : 0;
-    const knobR = R > 0 ? Math.floor(knob / 2) : 0;
+    // Same parity as the track, so knobs center on whole pixels instead of drifting half a pixel.
+    const knobRaw = Math.max(6, Math.round(trackH * 0.72));
+    const knob = knobRaw + (Math.abs(trackH - knobRaw) % 2);
+    const knobInset = Math.max(1, Math.floor((trackH - knob) / 2));
+    const swR = R > 0 ? Math.ceil(trackH / 2) : 0;
+    const knobR = R > 0 ? Math.ceil(knob / 2) : 0;
     const sliderTrack = Math.max(4, Math.round(s.controlHeight * 0.11));
-    const sliderKnob = Math.max(14, Math.round(s.controlHeight * 0.38));
+    const sliderKnobRaw = Math.max(14, Math.round(s.controlHeight * 0.38));
+    const sliderKnob =
+        sliderKnobRaw + (Math.abs(sliderKnobRaw - sliderTrack) % 2);
     const scalePadY = Math.floor(
         (Math.max(space(22), sliderKnob + s.md) - sliderTrack) / 2
     );
@@ -1339,6 +1144,8 @@ export function buildStructureCss(state) {
     const markH = sliderTrack + space(4);
     const space24 = Math.max(s.scrollbarThickness, space(24));
     const box = space(16);
+    const chkIconRaw = Math.round(box * 0.85);
+    const chkIcon = chkIconRaw - ((box - chkIconRaw) % 2);
     const entryH = lineHeightPx(f.body, f.resolvedFamily) + 2 * s.inputPaddingY;
     const btnMinH = Math.max(
         0,
@@ -1349,7 +1156,7 @@ export function buildStructureCss(state) {
         s.controlHeight - 2 * Math.round(reserve[3]) - 2 * s.controlPaddingX
     );
     const swRingOffset = Math.max(1, space(6) - nb);
-    const meterR = Math.min(r, Math.floor(s.meterThickness / 2));
+    const meterR = Math.min(r, Math.ceil(s.meterThickness / 2));
     const tabCloseSize = Math.max(12, space(14));
     const selBorderCss = selBorderNone
         ? 'transparent'
@@ -1391,10 +1198,12 @@ export function buildStructureCss(state) {
         btn_min_w: btnMinW,
         entry_h: entryH,
         nb,
+        destructive_bw: reserve.map(w => `${Math.max(1, w)}px`).join(' '),
         b_normal: bNormal,
         b_hover: bHover,
         b_focus: bFocus,
         b_none: bNone,
+        b_disabled: bDisabled,
         b_popup_thin: bPopupThin,
         b_tip: bTip,
         b_dialog: bDialog,
@@ -1407,12 +1216,12 @@ export function buildStructureCss(state) {
         sel_border_css: selBorderCss,
         sw_ring_offset: swRingOffset,
         chk_size: Math.max(0, box - 2 * nb),
-        chk_icon_size: Math.round(box * 0.85),
+        chk_icon_size: chkIcon,
         chk_border_css: chkBorderCss,
         scale_pad_y: scalePadY,
         slider_knob_half: Math.floor(sliderKnob / 2),
         slider_track: sliderTrack,
-        slider_track_half: Math.floor(sliderTrack / 2),
+        slider_track_half: Math.ceil(sliderTrack / 2),
         slider_knob_inner: sliderKnob - 2 * ring,
         slider_knob_margin: Math.floor((sliderKnob - sliderTrack) / 2),
         ring,
@@ -1562,12 +1371,18 @@ function snapshotFromState(state, source, revision) {
 }
 
 /**
- * Recolor an SVG that uses `fill="currentColor"` to a concrete hex color.
+ * Recolor an SVG that uses `fill="currentColor"` to a concrete hex color and rasterize it at
+ * `sizePx` device pixels, so it is shown 1:1 instead of being resampled (blurry) by the renderer.
  */
-export function recolorSvgTexture(svgPath, hexColor) {
+export function recolorSvgTexture(svgPath, hexColor, sizePx) {
     const raw = readTextFile(svgPath);
     if (!raw) return null;
-    const tinted = raw.replace(/currentColor/g, hexColor);
+    const px = Math.max(1, Math.round(sizePx));
+    const tinted = raw
+        .replace(/currentColor/g, hexColor)
+        .replace(/<svg\b[^>]*>/, tag =>
+            tag.replace(/(\s(?:width|height))="[^"]*"/g, `$1="${px}"`)
+        );
     const bytes = new GLib.Bytes(new TextEncoder().encode(tinted));
     try {
         return Gdk.Texture.new_from_bytes(bytes);
@@ -1926,10 +1741,10 @@ class ThemeController {
             GLib.getenv('XDG_CONFIG_HOME') ||
             GLib.build_filenamev([home, '.config']);
         const relevantNames = {
-            pinned: new Set(['colors.toml', 'shell.toml', 'icons.theme']),
+            pinned: new Set(['colors.toml', 'shell.toml']),
             current: new Set(['theme', 'theme.name']),
-            theme: new Set(['colors.toml', 'shell.toml', 'icons.theme']),
-            config_omarchy: new Set(['shell.toml', 'icons.theme', 'language']),
+            theme: new Set(['colors.toml', 'shell.toml']),
+            config_omarchy: new Set(['shell.toml', 'language']),
         };
         const isEventRelevant = (kind, gfile, other) => {
             const names = [gfile, other]

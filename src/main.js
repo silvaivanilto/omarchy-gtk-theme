@@ -58,6 +58,9 @@ function installSnapIfRequested(app, win) {
         Number.isFinite(scaleRaw) && scaleRaw > 0
             ? Math.min(4, Math.max(0.5, scaleRaw))
             : 1;
+    // Same as the desktop sync: `automatic` cuts off glyph tops on fractional scales.
+    if (!Number.isInteger(scale) && Gtk.FontRendering)
+        Gtk.Settings.get_default().gtk_font_rendering = Gtk.FontRendering.MANUAL;
     const paintable = Gtk.WidgetPaintable.new(win);
     const started = GLib.get_monotonic_time();
     let mappedAt = 0;
@@ -100,7 +103,10 @@ const ComponentsApp = GObject.registerClass(
         constructor() {
             super({
                 application_id: 'com.omarchy.ComponentsShowcase',
-                flags: Gio.ApplicationFlags.DEFAULT_FLAGS,
+                // Snapshots must not be redirected to an already running instance.
+                flags: GLib.getenv('OMARCHY_GTK_SNAP')
+                    ? Gio.ApplicationFlags.NON_UNIQUE
+                    : Gio.ApplicationFlags.DEFAULT_FLAGS,
             });
             this._themeInitialized = false;
             this.connect('shutdown', () => themeController.dispose());

@@ -39,6 +39,14 @@ def _round_half_up(x: float) -> int:
     return int(math.floor(x + 0.5)) if x >= 0 else -int(math.floor(-x + 0.5))
 
 
+def _to_float(raw: str) -> float:
+    """`float()` that also rejects `inf`/`nan` with ValueError, so callers use their fallback."""
+    val = float(raw)
+    if not math.isfinite(val):
+        raise ValueError(f"not a finite number: {raw!r}")
+    return val
+
+
 def _parse_color_token(raw: str | None) -> RGBA | None:
     if not raw:
         return None
@@ -130,18 +138,18 @@ def contrast_fg(fill: RGBA, bg: RGBA, fg: RGBA) -> RGBA:
 
 
 def darker_color(c: RGBA, factor: float) -> RGBA:
-    f = round(factor * 100)
+    f = _round_half_up(factor * 100)
     if f < 100:
         return c
     MAX = 65535.0
     r, g, b = (c[0] * 257.0 / MAX, c[1] * 257.0 / MAX, c[2] * 257.0 / MAX)
     mx, mn = max(r, g, b), min(r, g, b)
     delta = mx - mn
-    value = round(mx * MAX)
+    value = _round_half_up(mx * MAX)
     if delta <= 0.00001:
         hue, sat = 65535, 0
     else:
-        sat = round((delta / mx) * MAX)
+        sat = _round_half_up((delta / mx) * MAX)
         if abs(r - mx) * 100000.0 <= min(abs(r), abs(mx)):
             h = (g - b) / delta
         elif abs(g - mx) * 100000.0 <= min(abs(g), abs(mx)):
@@ -151,7 +159,7 @@ def darker_color(c: RGBA, factor: float) -> RGBA:
         h *= 60.0
         if h < 0:
             h += 360.0
-        hue = round(h * 100.0)
+        hue = _round_half_up(h * 100.0)
     v16 = (value * 100) // f
     hf = 0.0 if hue == 65535 else hue / 6000.0
     sf = sat / MAX
@@ -178,7 +186,7 @@ def darker_color(c: RGBA, factor: float) -> RGBA:
                 rr, gg, bb = p, vf, t
             else:
                 rr, gg, bb = t, p, vf
-    to_byte = lambda x: int(round(clamp(round(x * MAX), 0, 65535) / 65535.0 * 255.0))
+    to_byte = lambda x: _round_half_up(clamp(_round_half_up(x * MAX), 0, 65535) / 65535.0 * 255.0)
     return (to_byte(rr), to_byte(gg), to_byte(bb), c[3])
 
 
@@ -352,7 +360,8 @@ def _hypr_socket_path(sock_name: str = ".socket.sock") -> str | None:
     return best_path
 
 
-def read_hypr_option(option: str, fallback: int | float) -> int | float:
+def _hypr_request(*args: str) -> str:
+    """Raw JSON reply for `hyprctl -j <args>`, over the IPC socket when possible ("" if unavailable)."""
     raw = ""
     sock_path = _hypr_socket_path(".socket.sock")
     if sock_path:
@@ -360,7 +369,7 @@ def read_hypr_option(option: str, fallback: int | float) -> int | float:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
                 s.settimeout(0.5)
                 s.connect(sock_path)
-                s.sendall(f"j/getoption {option}".encode("utf-8"))
+                s.sendall(f"j/{' '.join(args)}".encode("utf-8"))
                 chunks = []
                 while True:
                     data = s.recv(4096)
@@ -373,7 +382,7 @@ def read_hypr_option(option: str, fallback: int | float) -> int | float:
     if not raw:
         try:
             res = subprocess.run(
-                ["hyprctl", "-j", "getoption", option],
+                ["hyprctl", "-j", *args],
                 capture_output=True,
                 text=True,
                 timeout=1,
@@ -383,6 +392,20 @@ def read_hypr_option(option: str, fallback: int | float) -> int | float:
                 raw = res.stdout.strip()
         except Exception:
             raw = ""
+    return raw
+
+
+def has_fractional_scale() -> bool | None:
+    """True if any active Hyprland monitor uses a non-integer scale; None when it cannot be determined."""
+    try:
+        scales = [float(m["scale"]) for m in json.loads(_hypr_request("monitors")) if not m.get("disabled")]
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
+    return any(abs(s - round(s)) > 0.001 for s in scales) if scales else None
+
+
+def read_hypr_option(option: str, fallback: int | float) -> int | float:
+    raw = _hypr_request("getoption", option)
     if raw:
         try:
             parsed = json.loads(raw)
@@ -413,7 +436,7 @@ def _parse_width_list(raw: str | None, fb: list[int]) -> list[int]:
     nums: list[int] = []
     for p in parts:
         try:
-            nums.append(max(0, _round_half_up(float(p))))
+            nums.append(max(0, _round_half_up(_to_float(p))))
         except ValueError:
             return list(fb)
     if len(nums) == 1:
@@ -439,33 +462,36 @@ def resolve_state() -> dict:
     if not pinned:
         shell.update(parse_toml_flat(_xdg_dir("XDG_CONFIG_HOME", ".config") / "omarchy/shell.toml"))
 
-    fg_hex = kv.get("foreground") or kv.get("color7") or "#cacccc"
-    bg_hex = kv.get("background") or kv.get("color0") or "#101315"
-    ac_hex = kv.get("accent") or kv.get("color4") or fg_hex
-    ur_hex = kv.get("red") or kv.get("color1") or "#a55555"
-    mu_hex = kv.get("muted") or kv.get("color8") or fg_hex
-    su_hex = kv.get("green") or kv.get("color2") or "#7f9f6f"
-    wa_hex = kv.get("yellow") or kv.get("color3") or "#c0a060"
-    fg = parse_hex_rgba(fg_hex, (202, 204, 204, 1.0))
-    bg = parse_hex_rgba(bg_hex, (16, 19, 21, 1.0))
-    ac = parse_hex_rgba(ac_hex, fg)
-    ur = parse_hex_rgba(ur_hex, (165, 85, 85, 1.0))
-    mu = parse_hex_rgba(mu_hex, fg)
+    def pick_color(keys: tuple[str, ...], fallback: RGBA) -> RGBA:
+        """First key holding a valid color; an invalid value falls through to the next key."""
+        return next((c for c in (_parse_color_token(kv.get(k)) for k in keys) if c is not None), fallback)
+
+    fg = pick_color(("foreground", "color7"), (202, 204, 204, 1.0))
+    bg = pick_color(("background", "color0"), (16, 19, 21, 1.0))
+    ac = pick_color(("accent", "color4"), fg)
+    ur = pick_color(("red", "color1"), (165, 85, 85, 1.0))
+    mu = pick_color(("muted", "color8"), fg)
+    su = pick_color(("green", "color2"), (127, 159, 111, 1.0))
+    wa = pick_color(("yellow", "color3"), (192, 160, 96, 1.0))
     mode = "light" if kv.get("mode", "").lower() == "light" else "dark"
     is_dark = mode == "dark"
-    dim_raw = kv.get("dark_foreground") or kv.get("dark_fg")
-    dim = parse_hex_rgba(dim_raw, fg) if dim_raw else (darker_color(fg, 1.5) if is_dark else mix_color(fg, bg, 1.0 / 3.0))
-    faint_raw = kv.get("muted") or kv.get("color8")
-    faint = parse_hex_rgba(faint_raw, fg) if faint_raw else (darker_color(fg, 2.0) if is_dark else mix_color(fg, bg, 0.5))
+    dim = _parse_color_token(kv.get("dark_foreground") or kv.get("dark_fg")) or (
+        darker_color(fg, 1.5) if is_dark else mix_color(fg, bg, 1.0 / 3.0)
+    )
+    faint = _parse_color_token(kv.get("muted") or kv.get("color8")) or (
+        darker_color(fg, 2.0) if is_dark else mix_color(fg, bg, 0.5)
+    )
     hex_rgba = lambda c: f"#{int(c[0]):02x}{int(c[1]):02x}{int(c[2]):02x}{_round_half_up(clamp(c[3], 0.0, 1.0) * 255):02x}"
     times_alpha = lambda c, a: (c[0], c[1], c[2], clamp(c[3] * clamp(a, 0.0, 1.0), 0.0, 1.0))
 
     r_env = _env_opt("ROUNDING")
-    radius = (
-        max(0, _round_half_up(float(r_env)))
-        if r_env is not None
-        else (0 if pinned else max(0, _round_half_up(float(read_hypr_option("decoration:rounding", 0)))))
-    )
+    if r_env is not None:
+        try:
+            radius = max(0, _round_half_up(_to_float(r_env)))
+        except ValueError:
+            radius = 0
+    else:
+        radius = 0 if pinned else max(0, _round_half_up(float(read_hypr_option("decoration:rounding", 0))))
     rm_env = _env_opt("REDUCE_MOTION")
     reduce_motion = (
         (rm_env == "1")
@@ -473,11 +499,11 @@ def resolve_state() -> dict:
         else (False if pinned else (read_hypr_option("animations:enabled", 1) == 0))
     )
     try:
-        base_size = max(1, _round_half_up(float(shell.get("font.base-size", "12"))))
+        base_size = max(1, _round_half_up(_to_float(shell.get("font.base-size", "12"))))
     except ValueError:
         base_size = 12
     try:
-        sc = max(0.0, float(shell.get("spacing.scale", "1")))
+        sc = max(0.0, _to_float(shell.get("spacing.scale", "1")))
     except ValueError:
         sc = 1.0
     scale_with_font = shell.get("spacing.scale-with-font", "true").lower() not in ("false", "0", "no", "off")
@@ -488,7 +514,7 @@ def resolve_state() -> dict:
         raw = shell.get(f"spacing.{key}")
         if raw is not None:
             try:
-                return max(0, _round_half_up(float(raw)))
+                return max(0, _round_half_up(_to_float(raw)))
             except ValueError:
                 pass
         return sp_scaled(base_px)
@@ -497,7 +523,7 @@ def resolve_state() -> dict:
         raw = shell.get(f"font.{key}")
         if raw is not None:
             try:
-                return max(1, _round_half_up(float(raw)))
+                return max(1, _round_half_up(_to_float(raw)))
             except ValueError:
                 pass
         return max(1, _round_half_up(base_size * mult))
@@ -534,7 +560,7 @@ def resolve_state() -> dict:
         if not raw:
             return fb
         try:
-            return clamp(float(raw), 0.0, 1.0)
+            return clamp(_to_float(raw), 0.0, 1.0)
         except ValueError:
             return fb
 
@@ -618,7 +644,7 @@ def resolve_state() -> dict:
             sval = shell_get(section, f"{prefix}-{side}")
             if sval:
                 try:
-                    w[idx] = max(0, _round_half_up(float(sval)))
+                    w[idx] = max(0, _round_half_up(_to_float(sval)))
                 except ValueError:
                     pass
         return w
@@ -695,8 +721,8 @@ def resolve_state() -> dict:
                 "accent": hex_rgba(ac),
                 "urgent": hex_rgba(ur),
                 "muted": hex_rgba(mu),
-                "success": hex_rgba(parse_hex_rgba(su_hex, (127, 159, 111, 1.0))),
-                "warning": hex_rgba(parse_hex_rgba(wa_hex, (192, 160, 96, 1.0))),
+                "success": hex_rgba(su),
+                "warning": hex_rgba(wa),
             },
             "roles": {
                 "textDim": hex_rgba(dim),
